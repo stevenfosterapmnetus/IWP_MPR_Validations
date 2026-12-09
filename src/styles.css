@@ -84,7 +84,10 @@ label.chk input{margin-top:4px;accent-color:var(--apm-navy)}
 details.more{margin-top:var(--space-4)}
 details.more summary{cursor:pointer;font-weight:700;color:var(--apm-navy);font-size:14px}
 .checks{columns:2;column-gap:var(--space-5);margin-top:var(--space-3)}
-.checks label{break-inside:avoid;margin-bottom:6px}
+.checks label{margin-bottom:6px}
+.cgroup{break-inside:avoid;margin-bottom:var(--space-4)}
+.cgroup label.chk:not(.ghead){margin-left:24px}
+.ghead{color:var(--apm-navy)}
 @media (max-width:760px){.checks{columns:1}}
 
 /* summary cards: solid navy, 16px radius */

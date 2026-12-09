@@ -66,4 +66,28 @@ t('checks on a small made-up file', () => {
   assert.strictEqual(r.issues[r.issues.length - 1].code, '7', 'filled-in UIDs come last');
   for (let k = 1; k < r.issues.length; k++) assert.ok(r.issues[k - 1].priority <= r.issues[k].priority, 'sorted by priority');
 });
+
+t('same name, unrelated DOBs far apart: still flagged, score halved', () => {
+  const A = { headers: ['UID', 'FIRST NAME', 'LAST NAME', 'DATE OF BIRTH', 'GENDER', 'CHECK IN'], rows: [
+    ['P1', 'Sam', 'Ortiz', '1976-04-02', 'male', '2025-07-01'],
+    ['P2', 'Sam', 'Ortiz', '2008-09-15', 'female', '2025-07-02'],  // 32 years, nothing in common: flagged at half score
+    [null, 'Sam', 'Ortiz', '2008-09-16', 'female', '2025-07-03'],  // UID filled from row 3 (close DOB), not from row 2
+    ['P3', 'Kim', 'Ray', '1990-01-01', 'female', '2025-07-04'],
+    ['P4', 'Kim', 'Ray', '1990-07-01', 'male', '2025-07-05'],      // same year: normal score
+    ['P5', 'Lee', 'Fox', '1976-04-02', 'male', '2025-07-06'],
+    ['P6', 'Lee', 'Fox', '1996-04-02', 'male', '2025-07-07']       // 20 years apart but same birthday: likely typo, not halved
+  ], rowNumbers: [2, 3, 4, 5, 6, 7, 8] };
+  const map = RC.guessMap(A.headers, RC.FIELDS_A);
+  const r = RC.run(A, map, null, {}, {});
+  const find = (c, x, y) => r.issues.find(i => i.code === c && [i.srcRow, i.tgtRow].sort().join() === [x, y].sort().join());
+  assert.ok(find('5a', 2, 3) && find('5b', 2, 3), 'still flagged');
+  assert.strictEqual(find('5a', 2, 3).confidence, 30, 'score 60 halved to 30');
+  assert.ok(/score halved/.test(find('5a', 2, 3).detail));
+  assert.strictEqual(r.A[2].uidResolved, 'P2');
+  assert.strictEqual(find('5a', 5, 6).confidence, 88, 'close DOB: normal score');
+  assert.strictEqual(find('5a', 7, 8).confidence, 84, 'same birthday 20 years apart: likely typo, normal score');
+  const off = RC.run(A, map, null, {}, { maxDobYears: 0 });
+  assert.strictEqual(off.issues.find(i => i.code === '5a' && i.srcRow === 2 && i.tgtRow === 3).confidence, 60, 'rule off: full score');
+  assert.strictEqual(off.A[2].uidResolved, null, 'rule off: two UIDs match, so not filled in');
+});
 console.log(n, 'checks passed');

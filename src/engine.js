@@ -227,12 +227,18 @@
   var GROUPS = ['Identity - duplicate UID / multiple identities', 'Household', 'Coverage between the files', 'Names', 'Demographics', 'Other', 'UID filled in (backfilled)'];
 
   function run(tableA, mapA, tableB, mapB, options) {
-    var o = Object.assign({ minConfidence: 80, nameFloor: 0.75, dayFirst: false, onlyInBWindow: true, labelA: 'Records', labelB: 'Reference', checks: {} }, options || {});
+    var o = Object.assign({ minConfidence: 80, nameFloor: 0.75, maxDobYears: 10, dayFirst: false, onlyInBWindow: true, labelA: 'Records', labelB: 'Reference', checks: {} }, options || {});
     var on = function (code) { return o.checks[code] !== false; };
     var LA = o.labelA, LB = o.labelB;
     var t0 = Date.now(), timing = {};
     var dfmt = function (n) { if (n == null) return 'blank'; var p = ymd(n); return o.dayFirst ? pad(p.d) + '/' + pad(p.m) + '/' + p.y : pad(p.m) + '/' + pad(p.d) + '/' + p.y; };
     var T = function (x) { return x == null || x === '' ? 'blank' : String(x); };
+
+    // Unrelated dates of birth: more than maxDobYears apart AND no sign of a typo (DOB score 0: not a year off, not
+    // day/month swapped, no part in common). Such pairs are still flagged, but their score is halved, and they are not
+    // used to fill in a UID or to find someone by name only. 0 turns the rule off.
+    var farApart = function (d1, d2) { return o.maxDobYears > 0 && d1 != null && d2 != null && Math.abs(d1 - d2) > o.maxDobYears * 365.25 && dobScore(d1, d2) === 0; };
+    var yearsApart = function (d1, d2) { return Math.round(Math.abs(d1 - d2) / 365.25); };
 
     var A = readA(tableA, mapA, o);
     var B = tableB ? readB(tableB, mapB, o) : null;
@@ -244,8 +250,8 @@
     var donors = A.filter(function (r) { return r.uid && r.F != null && r.L != null; });
     var idx = function (keyFn) {
       var m = new Map();
-      donors.forEach(function (d) { var k = keyFn(d); if (k == null) return; var g = m.get(k); if (!g) m.set(k, g = { uids: [], rows: [] }); if (g.uids.indexOf(d.uid) < 0) g.uids.push(d.uid); g.rows.push(d.row); });
-      m.forEach(function (g) { g.rows.sort(function (a, b) { return a - b; }); });
+      donors.forEach(function (d) { var k = keyFn(d); if (k == null) return; var g = m.get(k); if (!g) m.set(k, g = []); g.push(d); });
+      m.forEach(function (g) { g.sort(function (a, b) { return a.row - b.row; }); });
       return m;
     };
     var byFLD = idx(function (d) { return keyFLD(d.F, d.L, d.dob); }), byFL = idx(function (d) { return keyFL(d.F, d.L); });
@@ -254,13 +260,16 @@
       if (r.uid) { r.uidResolved = r.uid; r.tier = 0; r.method = 'Original'; r.srcRow = null; r.candRows = null; return; }
       r.uidResolved = null; r.tier = null; r.method = 'No match'; r.srcRow = null; r.candRows = null;
       if (r.F == null || r.L == null) return;
-      var hits = [byFLD.get(keyFLD(r.F, r.L, r.dob)), byFLD.get(keyFLD(r.L, r.F, r.dob)), byFL.get(keyFL(r.F, r.L)), byFL.get(keyFL(r.L, r.F))];
+      // Name-only tiers (3, 4) skip rows whose date of birth is far from this one: same name, different person.
+      var near = function (list) { return (list || []).filter(function (d) { return !farApart(r.dob, d.dob); }); };
+      var hits = [byFLD.get(keyFLD(r.F, r.L, r.dob)) || [], byFLD.get(keyFLD(r.L, r.F, r.dob)) || [], near(byFL.get(keyFL(r.F, r.L))), near(byFL.get(keyFL(r.L, r.F)))];
       for (var t = 0; t < 4; t++) {
         var h = hits[t];
-        if (!h) continue;
-        r.tier = t + 1; r.candRows = h.rows.join(', ');
-        if (h.uids.length > 1) { r.method = 'Ambiguous - ' + TIER_NAMES[t]; }
-        else { r.uidResolved = h.uids[0]; r.method = TIER_NAMES[t]; r.srcRow = h.rows[0]; }
+        if (!h.length) continue;
+        var uids = []; h.forEach(function (d) { if (uids.indexOf(d.uid) < 0) uids.push(d.uid); });
+        r.tier = t + 1; r.candRows = h.map(function (d) { return d.row; }).join(', ');
+        if (uids.length > 1) { r.method = 'Ambiguous - ' + TIER_NAMES[t]; }
+        else { r.uidResolved = uids[0]; r.method = TIER_NAMES[t]; r.srcRow = h[0].row; }
         return;
       }
     });
@@ -318,10 +327,12 @@
       if (a.veteran !== b.veteran) diffs.push('VETERAN');
       if (a.disability !== b.disability) diffs.push('DISABILITY');
       if (a.uidResolved && b.uidResolved && a.uidResolved !== b.uidResolved) diffs.push('UID');
+      var lowered = farApart(a.dob, b.dob), conf = confidence(ns, ds, o.nameFloor);
+      if (lowered) { conf = roundEven(conf / 2, 0); diffs.push('DOB ' + yearsApart(a.dob, b.dob) + ' years apart: score halved'); }
       return {
         a: a, b: b, exact: exactDirect || exactSwap,
         matchType: ((exactDirect || exactSwap) ? 'Exact name' : 'Similar name') + (isSwapped ? ' (first/last swapped)' : ''),
-        confidence: confidence(ns, ds, o.nameFloor), nameScore: roundEven(ns, 3), dobScore: ds, differences: diffs.join(', ') || null
+        confidence: conf, nameScore: roundEven(ns, 3), dobScore: ds, differences: diffs.join(', ') || null, lowered: lowered
       };
     }
     pairs.sort(function (x, y) { return y.confidence - x.confidence || x.a.row - y.a.row || x.b.row - y.b.row; });
@@ -340,7 +351,7 @@
         var ns = !h ? null : (nameExact || nameSwapped) ? 1 : pairNameScore(f, l, h.F, h.L);
         var dobOk = !!h && h.dob === dob;
         var stays = ci == null ? [] : uidRecs.filter(function (s) { return s.start != null && s.start <= ex && ci <= (s.end == null ? s.start : s.end); });
-        var tiers = [[1, TIER_NAMES[0], get(bFLD, keyFLD(f, l, dob))], [2, TIER_NAMES[1], get(bFLD, keyFLD(l, f, dob))], [3, TIER_NAMES[2], get(bFL, keyFL(f, l))], [4, TIER_NAMES[3], get(bFL, keyFL(l, f))]];
+        var tiers = [[1, TIER_NAMES[0], get(bFLD, keyFLD(f, l, dob))], [2, TIER_NAMES[1], get(bFLD, keyFLD(l, f, dob))], [3, TIER_NAMES[2], get(bFL, keyFL(f, l)).filter(function (x) { return !farApart(dob, x.dob); })], [4, TIER_NAMES[3], get(bFL, keyFL(l, f)).filter(function (x) { return !farApart(dob, x.dob); })]];
         var hit = null;
         for (var t = 0; t < 4; t++) if (tiers[t][2].length) { hit = tiers[t]; break; }
         if (!hit && dob != null && f != null && l != null) {
@@ -457,7 +468,8 @@
         if (x === y) return;
         if (c[3] === 'dob' && p.a.uidResolved && p.a.uidResolved === p.b.uidResolved) return;
         var show = function (v) { return c[3] === 'dob' ? dfmt(v) : T(v); };
-        add(c[0], c[1], p.a, LA, p.b, p.a.uidResolved, p.confidence, p.matchType + ' \'' + p.a.name + '\': ' + c[2] + ' ' + show(x) + ' (row ' + p.a.row + ') vs ' + show(y) + ' (row ' + p.b.row + ')');
+        add(c[0], c[1], p.a, LA, p.b, p.a.uidResolved, p.confidence, p.matchType + ' \'' + p.a.name + '\': ' + c[2] + ' ' + show(x) + ' (row ' + p.a.row + ') vs ' + show(y) + ' (row ' + p.b.row + ')' +
+          (p.lowered ? ' | DOBs ' + yearsApart(p.a.dob, p.b.dob) + ' years apart, score halved: may be different people, or a typo' : ''));
       });
     });
     // 6 / 7 backfill

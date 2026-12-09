@@ -183,24 +183,44 @@
   function blocking(p) { return /choose First|choose the Unique ID|choose a Full|Choose a records/.test(p); }
 
   // ---------------------------------------------------------------- step 3: settings
+  // Checks, grouped by priority. Each group has its own switch (e.g. turn off all coverage checks at once).
   var checkList = $('#checkList');
-  CHECKS.forEach(function (c) {
-    var cb = h('input', { type: 'checkbox', 'data-code': c[0], checked: !(saved.checks && saved.checks[c[0]] === false), onchange: persist });
-    checkList.appendChild(h('label', { class: 'chk' }, [cb, h('span', null, [h('strong', { text: c[0] + ' ' }), c[1]])]));
+  RC.GROUPS.forEach(function (g, k) {
+    var p = String(k + 1), items = CHECKS.filter(function (c) { return c[0][0] === p; });
+    var gcb = h('input', { type: 'checkbox', 'data-group': p, onchange: function () { $$('[data-code]', box).forEach(function (cb) { cb.checked = gcb.checked; }); checksChanged(); } });
+    var box = h('div', { class: 'cgroup' }, [h('label', { class: 'chk ghead' }, [gcb, h('span', null, [h('strong', { text: p + ' ' + g })])])]);
+    items.forEach(function (c) {
+      var cb = h('input', { type: 'checkbox', 'data-code': c[0], checked: !(saved.checks && saved.checks[c[0]] === false), onchange: checksChanged });
+      box.appendChild(h('label', { class: 'chk' }, [cb, h('span', null, [h('strong', { text: c[0] + ' ' }), c[1]])]));
+    });
+    checkList.appendChild(box);
   });
+  function offCodes() { return $$('[data-code]').filter(function (cb) { return !cb.checked; }).map(function (cb) { return cb.getAttribute('data-code'); }); }
+  function syncGroups() {
+    $$('[data-group]').forEach(function (g) {
+      var kids = $$('[data-code]', g.closest('.cgroup')), on = kids.filter(function (cb) { return cb.checked; }).length;
+      g.checked = on === kids.length; g.indeterminate = on > 0 && on < kids.length;
+    });
+    var off = offCodes().length;
+    $('#checksSummary').textContent = off ? 'Choose which checks to run (' + off + ' of ' + CHECKS.length + ' turned off)' : 'Choose which checks to run (all on)';
+  }
+  // Turning checks on or off updates results straight away (it takes a moment, the files are already read).
+  function checksChanged() { syncGroups(); persist(); if (S.result) doRun(true); }
+  syncGroups();
   if (saved.labelA) $('#labelA').value = saved.labelA;
   if (saved.labelB) $('#labelB').value = saved.labelB;
   if (saved.dayFirst) $('#dayFirst').value = '1';
   if (saved.minConf != null) $('#minConf').value = saved.minConf;
+  if (saved.maxDobYears != null) $('#maxDobYears').value = saved.maxDobYears;
   if (saved.onlyWindow === false) $('#onlyWindow').checked = false;
-  ['#labelA', '#labelB', '#dayFirst', '#minConf', '#onlyWindow'].forEach(function (s) { $(s).addEventListener('change', function () { S.result = null; persist(); refresh(); }); });
+  ['#labelA', '#labelB', '#dayFirst', '#minConf', '#maxDobYears', '#onlyWindow'].forEach(function (s) { $(s).addEventListener('change', function () { S.result = null; persist(); refresh(); }); });
 
   function settingsNow() {
     var named = function (which) { var m = {}, f = S.files[which]; if (!f) return saved['map' + which] || {}; Object.keys(S.maps[which]).forEach(function (k) { m[k] = f.table.headers[S.maps[which][k]]; }); return m; };
     var checks = {}; $$('[data-code]').forEach(function (cb) { if (!cb.checked) checks[cb.getAttribute('data-code')] = false; });
-    var mc = parseInt($('#minConf').value, 10);
+    var mc = parseInt($('#minConf').value, 10), my = parseInt($('#maxDobYears').value, 10);
     return { labelA: $('#labelA').value.trim() || 'Records', labelB: $('#labelB').value.trim() || 'Reference', dayFirst: $('#dayFirst').value === '1',
-      minConf: isFinite(mc) ? Math.min(100, Math.max(0, mc)) : 80, onlyWindow: $('#onlyWindow').checked, checks: checks, mapA: named('A'), mapB: named('B') };
+      minConf: isFinite(mc) ? Math.min(100, Math.max(0, mc)) : 80, maxDobYears: isFinite(my) ? Math.min(150, Math.max(0, my)) : 10, onlyWindow: $('#onlyWindow').checked, checks: checks, mapA: named('A'), mapB: named('B') };
   }
   function persist() { saved = settingsNow(); store(saved); }
   $('#saveSettings').addEventListener('click', function () {
@@ -219,7 +239,9 @@
   $('#resetSettings').addEventListener('click', function () { try { localStorage.removeItem(KEY); } catch (e) { } location.reload(); });
 
   // ---------------------------------------------------------------- run
-  $('#runBtn').addEventListener('click', function () {
+  $('#runBtn').addEventListener('click', function () { doRun(false); });
+  $('#editChecks').addEventListener('click', function () { var d = $('#checksBox'); d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); var f = $('[data-group]', d); if (f) f.focus({ preventScroll: true }); });
+  function doRun(quiet) {
     var st = $('#runState');
     clear(st).appendChild(h('span', { class: 'busy' }, [h('span', { class: 'spin' }), 'Checking...']));
     $('#runBtn').disabled = true;
@@ -228,26 +250,26 @@
         persist();
         var s = settingsNow(), t = Date.now();
         S.result = RC.run(S.files.A.table, S.maps.A, S.files.B ? S.files.B.table : null, S.maps.B,
-          { labelA: s.labelA, labelB: s.labelB, dayFirst: s.dayFirst, minConfidence: s.minConf, onlyInBWindow: s.onlyWindow, checks: s.checks });
+          { labelA: s.labelA, labelB: s.labelB, dayFirst: s.dayFirst, minConfidence: s.minConf, maxDobYears: s.maxDobYears, onlyInBWindow: s.onlyWindow, checks: s.checks });
         S.result.seconds = (Date.now() - t) / 1000;
         S.result.ranAt = new Date();
-        S.view = { tab: 'issues', group: null, page: {} };
+        if (!quiet) S.view = { tab: 'issues', group: null, page: {} }; else S.view.page = {};
         clear(st);
         refresh();
-        $('#s4').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (!quiet) $('#s4').scrollIntoView({ behavior: 'smooth', block: 'start' });
       } catch (e) {
         clear(st); msg($('#mapMsg'), 'err', 'The checks stopped with an error: ' + (e && e.message ? e.message : e));
         if (window.console) console.error(e);
       }
       $('#runBtn').disabled = false;
     }, 30);
-  });
+  }
 
   // ---------------------------------------------------------------- results
   var PAGE = 200;
   function renderResults() {
     var R = S.result, o = R.options;
-    $('#runSummary').textContent = 'Checked ' + fmtNum(R.A.length) + ' ' + o.labelA + ' rows' + (R.B ? ' against ' + fmtNum(R.B.length) + ' ' + o.labelB + ' rows' : '') + ' in ' + R.seconds.toFixed(1) + ' s. ' + fmtNum(R.issues.length) + ' issues found.';
+    $('#runSummary').textContent = 'Checked ' + fmtNum(R.A.length) + ' ' + o.labelA + ' rows' + (R.B ? ' against ' + fmtNum(R.B.length) + ' ' + o.labelB + ' rows' : '') + ' in ' + R.seconds.toFixed(1) + ' s. ' + fmtNum(R.issues.length) + ' issues found.' + (Object.keys(o.checks).length ? ' Turned off: ' + Object.keys(o.checks).sort().join(', ') + '.' : '');
     var cards = clear($('#cards')), counts = [0, 0, 0, 0, 0, 0, 0];
     R.issues.forEach(function (i) { counts[i.priority - 1]++; });
     R.groups.forEach(function (g, k) {
@@ -447,7 +469,7 @@
         x.nameCheck, x.nameScore, x.dobCheck, x.uidConfidence, x.stayRows.slice(0, 20).join(', ') || null, x.matchMethod, x.matchUIDs, x.matchRec ? x.matchRec.row : null, x.matchConfidence, x.otherUIDs, x.status];
     }))), ('Compared with ' + o.labelB).slice(0, 31));
     XLSX.utils.book_append_sheet(wb, sheet([['Setting', 'Value'], ['Checked on', S.result.ranAt.toLocaleString('en-AU')], [o.labelA + ' file', S.files.A.name + ' / ' + S.files.A.sheet], [o.labelB + ' file', S.files.B ? S.files.B.name + ' / ' + S.files.B.sheet : 'none'],
-      ['Lowest name score flagged', o.minConfidence], ['Dates', o.dayFirst ? 'Day first' : 'Month first'], ['Only-in-reference date range', o.onlyInBWindow ? 'Within the records file’s dates' : 'All dates'],
+      ['Lowest name score flagged', o.minConfidence], ['Same name, unrelated DOBs more than this many years apart: score halved', o.maxDobYears || 'off'], ['Dates', o.dayFirst ? 'Day first' : 'Month first'], ['Only-in-reference date range', o.onlyInBWindow ? 'Within the records file’s dates' : 'All dates'],
       ['Checks turned off', Object.keys(o.checks).join(', ') || 'none'], ['Score', 'Name similarity above 0.75 scaled to 0-100, multiplied by 60% (DOB unrelated) to 100% (same DOB)']], [30, 80]), 'About');
     XLSX.writeFile(wb, 'record-check-results-' + stamp() + '.xlsx', { compression: true });
   });

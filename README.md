@@ -50,6 +50,12 @@ If that step finds more than one UID, nothing is filled in (check 6).
 and 1.0 scores 100. The result is multiplied by 60% when the DOBs are unrelated, up to 100% when they are the same.
 DOB closeness: same = 1; year off by one, or day and month swapped = 0.85; one part differs = 0.7; same birthday,
 different year = 0.6; missing = 0.5.
+**Same name, dates of birth far apart:** when two rows have the same or similar name but birth dates more than 10 years apart
+(a setting) with nothing in common (not a year off, not day and month swapped, no shared part), the pair is still flagged
+but its score is halved, so it can be reviewed as a possible typo or filtered out. Such rows are not used to fill in a
+missing UID or to find someone by name only. A wrong year with the same birthday counts as a likely typo and keeps
+its full score.
+
 Name pairs are compared only when the two rows share a date of birth or the same pair of initials (either order).
 Pairs scoring 0 are not kept.
 

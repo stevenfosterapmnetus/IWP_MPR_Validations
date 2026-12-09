@@ -94,7 +94,10 @@ label.chk input{margin-top:4px;accent-color:var(--apm-navy)}
 details.more{margin-top:var(--space-4)}
 details.more summary{cursor:pointer;font-weight:700;color:var(--apm-navy);font-size:14px}
 .checks{columns:2;column-gap:var(--space-5);margin-top:var(--space-3)}
-.checks label{break-inside:avoid;margin-bottom:6px}
+.checks label{margin-bottom:6px}
+.cgroup{break-inside:avoid;margin-bottom:var(--space-4)}
+.cgroup label.chk:not(.ghead){margin-left:24px}
+.ghead{color:var(--apm-navy)}
 @media (max-width:760px){.checks{columns:1}}
 
 /* summary cards: solid navy, 16px radius */
@@ -216,9 +219,10 @@ table.data td.detail{min-width:300px;width:45%}
     <div class="row">
       <label class="f">Dates like 03/04/2025 are<select id="dayFirst"><option value="0">Month first (4 March is 03/04)</option><option value="1">Day first (4 March is 04/03)</option></select></label>
       <label class="f">Lowest name match score to flag (0-100)<input type="number" id="minConf" min="0" max="100" step="1" value="80"></label>
+      <label class="f">Same name, birth dates more than this far apart: halve the score<span class="row" style="gap:8px;align-items:center"><input type="number" id="maxDobYears" min="0" max="150" step="1" value="10" style="width:90px"><span class="small muted" style="font-weight:400">years (0 = off). Likely typos, such as a wrong year with the same birthday, keep their full score.</span></span></label>
     </div>
     <div style="margin-top:12px"><label class="chk"><input type="checkbox" id="onlyWindow" checked><span>For people only in the reference file, count only their records that fall within the records file's dates</span></label></div>
-    <details class="more"><summary>Choose which checks to run</summary><div class="checks" id="checkList"></div></details>
+    <details class="more" id="checksBox"><summary id="checksSummary">Choose which checks to run</summary><p class="small muted" style="margin:8px 0 0">Turn off a whole group or single checks. If results are showing, they update straight away. Your choice is kept for next time.</p><div class="checks" id="checkList"></div></details>
     <details class="more"><summary>Save these settings</summary>
       <p class="small muted" style="margin-top:8px">Settings (column choices, names and options, never data) are kept in this browser for next time. To share them with your team, download a settings file.</p>
       <div class="actions"><button class="btn light" id="saveSettings" type="button">Download settings file</button><label class="btn light" tabindex="0">Open settings file<input type="file" id="openSettings" accept=".json" hidden></label><button class="linkbtn" id="resetSettings" type="button">Forget saved settings</button></div>
@@ -232,7 +236,7 @@ table.data td.detail{min-width:300px;width:45%}
     <div id="resultsEmpty" class="muted">Run the checks to see results here.</div>
     <div id="results" class="hidden">
       <div class="actions" style="justify-content:space-between;margin-bottom:16px">
-        <p class="small muted" id="runSummary" style="margin:0"></p>
+        <div><p class="small muted" id="runSummary" style="margin:0"></p><button class="linkbtn" id="editChecks" type="button">Turn checks on or off</button></div>
         <div class="actions"><button class="btn" id="dlXlsx" type="button">Download results (Excel) <svg viewBox="0 0 512 512" fill="currentColor" aria-hidden="true"><path d="M288 32c0-17.7-14.3-32-32-32s-32 14.3-32 32v242.7l-73.4-73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L288 274.7V32zM64 352c-35.3 0-64 28.7-64 64v32c0 35.3 28.7 64 64 64h384c35.3 0 64-28.7 64-64v-32c0-35.3-28.7-64-64-64H346.5l-45.3 45.3c-25 25-65.5 25-90.5 0L165.5 352H64z"/></svg></button><button class="btn secondary" id="dlCsv" type="button">Issues as CSV</button></div>
       </div>
       <div class="cards" id="cards"></div>
@@ -500,12 +504,18 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   var GROUPS = ['Identity - duplicate UID / multiple identities', 'Household', 'Coverage between the files', 'Names', 'Demographics', 'Other', 'UID filled in (backfilled)'];
 
   function run(tableA, mapA, tableB, mapB, options) {
-    var o = Object.assign({ minConfidence: 80, nameFloor: 0.75, dayFirst: false, onlyInBWindow: true, labelA: 'Records', labelB: 'Reference', checks: {} }, options || {});
+    var o = Object.assign({ minConfidence: 80, nameFloor: 0.75, maxDobYears: 10, dayFirst: false, onlyInBWindow: true, labelA: 'Records', labelB: 'Reference', checks: {} }, options || {});
     var on = function (code) { return o.checks[code] !== false; };
     var LA = o.labelA, LB = o.labelB;
     var t0 = Date.now(), timing = {};
     var dfmt = function (n) { if (n == null) return 'blank'; var p = ymd(n); return o.dayFirst ? pad(p.d) + '/' + pad(p.m) + '/' + p.y : pad(p.m) + '/' + pad(p.d) + '/' + p.y; };
     var T = function (x) { return x == null || x === '' ? 'blank' : String(x); };
+
+    // Unrelated dates of birth: more than maxDobYears apart AND no sign of a typo (DOB score 0: not a year off, not
+    // day/month swapped, no part in common). Such pairs are still flagged, but their score is halved, and they are not
+    // used to fill in a UID or to find someone by name only. 0 turns the rule off.
+    var farApart = function (d1, d2) { return o.maxDobYears > 0 && d1 != null && d2 != null && Math.abs(d1 - d2) > o.maxDobYears * 365.25 && dobScore(d1, d2) === 0; };
+    var yearsApart = function (d1, d2) { return Math.round(Math.abs(d1 - d2) / 365.25); };
 
     var A = readA(tableA, mapA, o);
     var B = tableB ? readB(tableB, mapB, o) : null;
@@ -517,8 +527,8 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     var donors = A.filter(function (r) { return r.uid && r.F != null && r.L != null; });
     var idx = function (keyFn) {
       var m = new Map();
-      donors.forEach(function (d) { var k = keyFn(d); if (k == null) return; var g = m.get(k); if (!g) m.set(k, g = { uids: [], rows: [] }); if (g.uids.indexOf(d.uid) < 0) g.uids.push(d.uid); g.rows.push(d.row); });
-      m.forEach(function (g) { g.rows.sort(function (a, b) { return a - b; }); });
+      donors.forEach(function (d) { var k = keyFn(d); if (k == null) return; var g = m.get(k); if (!g) m.set(k, g = []); g.push(d); });
+      m.forEach(function (g) { g.sort(function (a, b) { return a.row - b.row; }); });
       return m;
     };
     var byFLD = idx(function (d) { return keyFLD(d.F, d.L, d.dob); }), byFL = idx(function (d) { return keyFL(d.F, d.L); });
@@ -527,13 +537,16 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       if (r.uid) { r.uidResolved = r.uid; r.tier = 0; r.method = 'Original'; r.srcRow = null; r.candRows = null; return; }
       r.uidResolved = null; r.tier = null; r.method = 'No match'; r.srcRow = null; r.candRows = null;
       if (r.F == null || r.L == null) return;
-      var hits = [byFLD.get(keyFLD(r.F, r.L, r.dob)), byFLD.get(keyFLD(r.L, r.F, r.dob)), byFL.get(keyFL(r.F, r.L)), byFL.get(keyFL(r.L, r.F))];
+      // Name-only tiers (3, 4) skip rows whose date of birth is far from this one: same name, different person.
+      var near = function (list) { return (list || []).filter(function (d) { return !farApart(r.dob, d.dob); }); };
+      var hits = [byFLD.get(keyFLD(r.F, r.L, r.dob)) || [], byFLD.get(keyFLD(r.L, r.F, r.dob)) || [], near(byFL.get(keyFL(r.F, r.L))), near(byFL.get(keyFL(r.L, r.F)))];
       for (var t = 0; t < 4; t++) {
         var h = hits[t];
-        if (!h) continue;
-        r.tier = t + 1; r.candRows = h.rows.join(', ');
-        if (h.uids.length > 1) { r.method = 'Ambiguous - ' + TIER_NAMES[t]; }
-        else { r.uidResolved = h.uids[0]; r.method = TIER_NAMES[t]; r.srcRow = h.rows[0]; }
+        if (!h.length) continue;
+        var uids = []; h.forEach(function (d) { if (uids.indexOf(d.uid) < 0) uids.push(d.uid); });
+        r.tier = t + 1; r.candRows = h.map(function (d) { return d.row; }).join(', ');
+        if (uids.length > 1) { r.method = 'Ambiguous - ' + TIER_NAMES[t]; }
+        else { r.uidResolved = uids[0]; r.method = TIER_NAMES[t]; r.srcRow = h[0].row; }
         return;
       }
     });
@@ -591,10 +604,12 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       if (a.veteran !== b.veteran) diffs.push('VETERAN');
       if (a.disability !== b.disability) diffs.push('DISABILITY');
       if (a.uidResolved && b.uidResolved && a.uidResolved !== b.uidResolved) diffs.push('UID');
+      var lowered = farApart(a.dob, b.dob), conf = confidence(ns, ds, o.nameFloor);
+      if (lowered) { conf = roundEven(conf / 2, 0); diffs.push('DOB ' + yearsApart(a.dob, b.dob) + ' years apart: score halved'); }
       return {
         a: a, b: b, exact: exactDirect || exactSwap,
         matchType: ((exactDirect || exactSwap) ? 'Exact name' : 'Similar name') + (isSwapped ? ' (first/last swapped)' : ''),
-        confidence: confidence(ns, ds, o.nameFloor), nameScore: roundEven(ns, 3), dobScore: ds, differences: diffs.join(', ') || null
+        confidence: conf, nameScore: roundEven(ns, 3), dobScore: ds, differences: diffs.join(', ') || null, lowered: lowered
       };
     }
     pairs.sort(function (x, y) { return y.confidence - x.confidence || x.a.row - y.a.row || x.b.row - y.b.row; });
@@ -613,7 +628,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         var ns = !h ? null : (nameExact || nameSwapped) ? 1 : pairNameScore(f, l, h.F, h.L);
         var dobOk = !!h && h.dob === dob;
         var stays = ci == null ? [] : uidRecs.filter(function (s) { return s.start != null && s.start <= ex && ci <= (s.end == null ? s.start : s.end); });
-        var tiers = [[1, TIER_NAMES[0], get(bFLD, keyFLD(f, l, dob))], [2, TIER_NAMES[1], get(bFLD, keyFLD(l, f, dob))], [3, TIER_NAMES[2], get(bFL, keyFL(f, l))], [4, TIER_NAMES[3], get(bFL, keyFL(l, f))]];
+        var tiers = [[1, TIER_NAMES[0], get(bFLD, keyFLD(f, l, dob))], [2, TIER_NAMES[1], get(bFLD, keyFLD(l, f, dob))], [3, TIER_NAMES[2], get(bFL, keyFL(f, l)).filter(function (x) { return !farApart(dob, x.dob); })], [4, TIER_NAMES[3], get(bFL, keyFL(l, f)).filter(function (x) { return !farApart(dob, x.dob); })]];
         var hit = null;
         for (var t = 0; t < 4; t++) if (tiers[t][2].length) { hit = tiers[t]; break; }
         if (!hit && dob != null && f != null && l != null) {
@@ -730,7 +745,8 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         if (x === y) return;
         if (c[3] === 'dob' && p.a.uidResolved && p.a.uidResolved === p.b.uidResolved) return;
         var show = function (v) { return c[3] === 'dob' ? dfmt(v) : T(v); };
-        add(c[0], c[1], p.a, LA, p.b, p.a.uidResolved, p.confidence, p.matchType + ' \'' + p.a.name + '\': ' + c[2] + ' ' + show(x) + ' (row ' + p.a.row + ') vs ' + show(y) + ' (row ' + p.b.row + ')');
+        add(c[0], c[1], p.a, LA, p.b, p.a.uidResolved, p.confidence, p.matchType + ' \'' + p.a.name + '\': ' + c[2] + ' ' + show(x) + ' (row ' + p.a.row + ') vs ' + show(y) + ' (row ' + p.b.row + ')' +
+          (p.lowered ? ' | DOBs ' + yearsApart(p.a.dob, p.b.dob) + ' years apart, score halved: may be different people, or a typo' : ''));
       });
     });
     // 6 / 7 backfill
@@ -938,24 +954,44 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   function blocking(p) { return /choose First|choose the Unique ID|choose a Full|Choose a records/.test(p); }
 
   // ---------------------------------------------------------------- step 3: settings
+  // Checks, grouped by priority. Each group has its own switch (e.g. turn off all coverage checks at once).
   var checkList = $('#checkList');
-  CHECKS.forEach(function (c) {
-    var cb = h('input', { type: 'checkbox', 'data-code': c[0], checked: !(saved.checks && saved.checks[c[0]] === false), onchange: persist });
-    checkList.appendChild(h('label', { class: 'chk' }, [cb, h('span', null, [h('strong', { text: c[0] + ' ' }), c[1]])]));
+  RC.GROUPS.forEach(function (g, k) {
+    var p = String(k + 1), items = CHECKS.filter(function (c) { return c[0][0] === p; });
+    var gcb = h('input', { type: 'checkbox', 'data-group': p, onchange: function () { $$('[data-code]', box).forEach(function (cb) { cb.checked = gcb.checked; }); checksChanged(); } });
+    var box = h('div', { class: 'cgroup' }, [h('label', { class: 'chk ghead' }, [gcb, h('span', null, [h('strong', { text: p + ' ' + g })])])]);
+    items.forEach(function (c) {
+      var cb = h('input', { type: 'checkbox', 'data-code': c[0], checked: !(saved.checks && saved.checks[c[0]] === false), onchange: checksChanged });
+      box.appendChild(h('label', { class: 'chk' }, [cb, h('span', null, [h('strong', { text: c[0] + ' ' }), c[1]])]));
+    });
+    checkList.appendChild(box);
   });
+  function offCodes() { return $$('[data-code]').filter(function (cb) { return !cb.checked; }).map(function (cb) { return cb.getAttribute('data-code'); }); }
+  function syncGroups() {
+    $$('[data-group]').forEach(function (g) {
+      var kids = $$('[data-code]', g.closest('.cgroup')), on = kids.filter(function (cb) { return cb.checked; }).length;
+      g.checked = on === kids.length; g.indeterminate = on > 0 && on < kids.length;
+    });
+    var off = offCodes().length;
+    $('#checksSummary').textContent = off ? 'Choose which checks to run (' + off + ' of ' + CHECKS.length + ' turned off)' : 'Choose which checks to run (all on)';
+  }
+  // Turning checks on or off updates results straight away (it takes a moment, the files are already read).
+  function checksChanged() { syncGroups(); persist(); if (S.result) doRun(true); }
+  syncGroups();
   if (saved.labelA) $('#labelA').value = saved.labelA;
   if (saved.labelB) $('#labelB').value = saved.labelB;
   if (saved.dayFirst) $('#dayFirst').value = '1';
   if (saved.minConf != null) $('#minConf').value = saved.minConf;
+  if (saved.maxDobYears != null) $('#maxDobYears').value = saved.maxDobYears;
   if (saved.onlyWindow === false) $('#onlyWindow').checked = false;
-  ['#labelA', '#labelB', '#dayFirst', '#minConf', '#onlyWindow'].forEach(function (s) { $(s).addEventListener('change', function () { S.result = null; persist(); refresh(); }); });
+  ['#labelA', '#labelB', '#dayFirst', '#minConf', '#maxDobYears', '#onlyWindow'].forEach(function (s) { $(s).addEventListener('change', function () { S.result = null; persist(); refresh(); }); });
 
   function settingsNow() {
     var named = function (which) { var m = {}, f = S.files[which]; if (!f) return saved['map' + which] || {}; Object.keys(S.maps[which]).forEach(function (k) { m[k] = f.table.headers[S.maps[which][k]]; }); return m; };
     var checks = {}; $$('[data-code]').forEach(function (cb) { if (!cb.checked) checks[cb.getAttribute('data-code')] = false; });
-    var mc = parseInt($('#minConf').value, 10);
+    var mc = parseInt($('#minConf').value, 10), my = parseInt($('#maxDobYears').value, 10);
     return { labelA: $('#labelA').value.trim() || 'Records', labelB: $('#labelB').value.trim() || 'Reference', dayFirst: $('#dayFirst').value === '1',
-      minConf: isFinite(mc) ? Math.min(100, Math.max(0, mc)) : 80, onlyWindow: $('#onlyWindow').checked, checks: checks, mapA: named('A'), mapB: named('B') };
+      minConf: isFinite(mc) ? Math.min(100, Math.max(0, mc)) : 80, maxDobYears: isFinite(my) ? Math.min(150, Math.max(0, my)) : 10, onlyWindow: $('#onlyWindow').checked, checks: checks, mapA: named('A'), mapB: named('B') };
   }
   function persist() { saved = settingsNow(); store(saved); }
   $('#saveSettings').addEventListener('click', function () {
@@ -974,7 +1010,9 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   $('#resetSettings').addEventListener('click', function () { try { localStorage.removeItem(KEY); } catch (e) { } location.reload(); });
 
   // ---------------------------------------------------------------- run
-  $('#runBtn').addEventListener('click', function () {
+  $('#runBtn').addEventListener('click', function () { doRun(false); });
+  $('#editChecks').addEventListener('click', function () { var d = $('#checksBox'); d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); var f = $('[data-group]', d); if (f) f.focus({ preventScroll: true }); });
+  function doRun(quiet) {
     var st = $('#runState');
     clear(st).appendChild(h('span', { class: 'busy' }, [h('span', { class: 'spin' }), 'Checking...']));
     $('#runBtn').disabled = true;
@@ -983,26 +1021,26 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         persist();
         var s = settingsNow(), t = Date.now();
         S.result = RC.run(S.files.A.table, S.maps.A, S.files.B ? S.files.B.table : null, S.maps.B,
-          { labelA: s.labelA, labelB: s.labelB, dayFirst: s.dayFirst, minConfidence: s.minConf, onlyInBWindow: s.onlyWindow, checks: s.checks });
+          { labelA: s.labelA, labelB: s.labelB, dayFirst: s.dayFirst, minConfidence: s.minConf, maxDobYears: s.maxDobYears, onlyInBWindow: s.onlyWindow, checks: s.checks });
         S.result.seconds = (Date.now() - t) / 1000;
         S.result.ranAt = new Date();
-        S.view = { tab: 'issues', group: null, page: {} };
+        if (!quiet) S.view = { tab: 'issues', group: null, page: {} }; else S.view.page = {};
         clear(st);
         refresh();
-        $('#s4').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (!quiet) $('#s4').scrollIntoView({ behavior: 'smooth', block: 'start' });
       } catch (e) {
         clear(st); msg($('#mapMsg'), 'err', 'The checks stopped with an error: ' + (e && e.message ? e.message : e));
         if (window.console) console.error(e);
       }
       $('#runBtn').disabled = false;
     }, 30);
-  });
+  }
 
   // ---------------------------------------------------------------- results
   var PAGE = 200;
   function renderResults() {
     var R = S.result, o = R.options;
-    $('#runSummary').textContent = 'Checked ' + fmtNum(R.A.length) + ' ' + o.labelA + ' rows' + (R.B ? ' against ' + fmtNum(R.B.length) + ' ' + o.labelB + ' rows' : '') + ' in ' + R.seconds.toFixed(1) + ' s. ' + fmtNum(R.issues.length) + ' issues found.';
+    $('#runSummary').textContent = 'Checked ' + fmtNum(R.A.length) + ' ' + o.labelA + ' rows' + (R.B ? ' against ' + fmtNum(R.B.length) + ' ' + o.labelB + ' rows' : '') + ' in ' + R.seconds.toFixed(1) + ' s. ' + fmtNum(R.issues.length) + ' issues found.' + (Object.keys(o.checks).length ? ' Turned off: ' + Object.keys(o.checks).sort().join(', ') + '.' : '');
     var cards = clear($('#cards')), counts = [0, 0, 0, 0, 0, 0, 0];
     R.issues.forEach(function (i) { counts[i.priority - 1]++; });
     R.groups.forEach(function (g, k) {
@@ -1202,7 +1240,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         x.nameCheck, x.nameScore, x.dobCheck, x.uidConfidence, x.stayRows.slice(0, 20).join(', ') || null, x.matchMethod, x.matchUIDs, x.matchRec ? x.matchRec.row : null, x.matchConfidence, x.otherUIDs, x.status];
     }))), ('Compared with ' + o.labelB).slice(0, 31));
     XLSX.utils.book_append_sheet(wb, sheet([['Setting', 'Value'], ['Checked on', S.result.ranAt.toLocaleString('en-AU')], [o.labelA + ' file', S.files.A.name + ' / ' + S.files.A.sheet], [o.labelB + ' file', S.files.B ? S.files.B.name + ' / ' + S.files.B.sheet : 'none'],
-      ['Lowest name score flagged', o.minConfidence], ['Dates', o.dayFirst ? 'Day first' : 'Month first'], ['Only-in-reference date range', o.onlyInBWindow ? 'Within the records file’s dates' : 'All dates'],
+      ['Lowest name score flagged', o.minConfidence], ['Same name, unrelated DOBs more than this many years apart: score halved', o.maxDobYears || 'off'], ['Dates', o.dayFirst ? 'Day first' : 'Month first'], ['Only-in-reference date range', o.onlyInBWindow ? 'Within the records file’s dates' : 'All dates'],
       ['Checks turned off', Object.keys(o.checks).join(', ') || 'none'], ['Score', 'Name similarity above 0.75 scaled to 0-100, multiplied by 60% (DOB unrelated) to 100% (same DOB)']], [30, 80]), 'About');
     XLSX.writeFile(wb, 'record-check-results-' + stamp() + '.xlsx', { compression: true });
   });
