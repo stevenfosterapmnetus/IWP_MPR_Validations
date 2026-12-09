@@ -1,6 +1,0 @@
-samples/
-*.xlsx
-*.xls
-*.csv
-node_modules/
-tests/out/
