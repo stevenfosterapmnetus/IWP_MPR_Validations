@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Nothing on this page talks to a server: no data leaves the computer. This policy makes the browser enforce that. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Record Check</title>
+<link rel="icon" href="{{LOGO}}">
+<style>{{CSS}}</style>
+</head>
+<body>
+<header class="site-head">
+  <div class="wrap">
+    <img src="{{LOGO}}" alt="APM - enabling better lives">
+    <span class="product">Record Check</span>
+    <span class="local"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1a5 5 0 0 0-5 5v4H5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V11a1 1 0 0 0-1-1h-2V6a5 5 0 0 0-5-5zm-3 9V6a3 3 0 0 1 6 0v4H9z"/></svg>Your files stay on this computer</span>
+  </div>
+</header>
+<section class="band">
+  <div class="wrap">
+    <h1>Record Check</h1>
+    <p>Compare a records file with a reference file. Find duplicate IDs, one ID used for different people, mismatched names and dates of birth, and people in one file but not the other.</p>
+  </div>
+</section>
+
+<main class="wrap">
+  <noscript><div class="msg err"><p>This page needs JavaScript turned on.</p></div></noscript>
+
+  <!-- 1 files -->
+  <section class="step" id="s1">
+    <div class="step-head"><span class="num">1</span><h2>Choose your files</h2></div>
+    <p class="muted small">Excel (.xlsx, .xls) or CSV. Files are read by this page in your browser. Nothing is uploaded or saved.</p>
+    <div class="grid2">
+      <div class="tile" data-file="A">
+        <h3>Records file</h3>
+        <p class="small muted">The file you are checking, for example the monthly report.</p>
+        <div class="drop" data-drop="A">
+          <p><strong>Drop the file here</strong></p>
+          <p class="small muted">or</p>
+          <label class="btn secondary" tabindex="0">Choose file <input type="file" data-pick="A" accept=".xlsx,.xlsm,.xls,.csv,.txt" hidden></label>
+        </div>
+        <div class="fileinfo hidden" data-info="A"></div>
+      </div>
+      <div class="tile" data-file="B">
+        <h3>Reference file <span class="tag">optional</span></h3>
+        <p class="small muted">The system of record to compare with, for example an export from the case management system.</p>
+        <div class="drop" data-drop="B">
+          <p><strong>Drop the file here</strong></p>
+          <p class="small muted">or</p>
+          <label class="btn secondary" tabindex="0">Choose file <input type="file" data-pick="B" accept=".xlsx,.xlsm,.xls,.csv,.txt" hidden></label>
+        </div>
+        <div class="fileinfo hidden" data-info="B"></div>
+      </div>
+    </div>
+    <div id="fileMsg"></div>
+  </section>
+
+  <!-- 2 columns -->
+  <section class="step locked" id="s2">
+    <div class="step-head"><span class="num">2</span><h2>Match the columns</h2></div>
+    <p class="muted small">We have guessed from the column headings. Check each one. Columns you don't have can stay as "Not in this file".</p>
+    <div class="grid2">
+      <div><div class="row" style="margin-bottom:12px"><label class="f">Short name for the records file<input type="text" id="labelA" maxlength="20" value="Records"></label></div><table class="map" id="mapA"></table></div>
+      <div id="mapBWrap"><div class="row" style="margin-bottom:12px"><label class="f">Short name for the reference file<input type="text" id="labelB" maxlength="20" value="Reference"></label></div><table class="map" id="mapB"></table></div>
+    </div>
+    <div id="mapMsg"></div>
+  </section>
+
+  <!-- 3 settings + run -->
+  <section class="step locked" id="s3">
+    <div class="step-head"><span class="num">3</span><h2>Run the checks</h2></div>
+    <div class="row">
+      <label class="f">Dates like 03/04/2025 are<select id="dayFirst"><option value="0">Month first (4 March is 03/04)</option><option value="1">Day first (4 March is 04/03)</option></select></label>
+      <label class="f">Lowest name match score to flag (0-100)<input type="number" id="minConf" min="0" max="100" step="1" value="80"></label>
+    </div>
+    <div style="margin-top:12px"><label class="chk"><input type="checkbox" id="onlyWindow" checked><span>For people only in the reference file, count only their records that fall within the records file's dates</span></label></div>
+    <details class="more"><summary>Choose which checks to run</summary><div class="checks" id="checkList"></div></details>
+    <details class="more"><summary>Save these settings</summary>
+      <p class="small muted" style="margin-top:8px">Settings (column choices, names and options, never data) are kept in this browser for next time. To share them with your team, download a settings file.</p>
+      <div class="actions"><button class="btn light" id="saveSettings" type="button">Download settings file</button><label class="btn light" tabindex="0">Open settings file<input type="file" id="openSettings" accept=".json" hidden></label><button class="linkbtn" id="resetSettings" type="button">Forget saved settings</button></div>
+    </details>
+    <div class="actions" style="margin-top:20px"><button class="btn" id="runBtn" type="button">Check the records <svg viewBox="0 0 448 512" fill="currentColor" aria-hidden="true"><path d="M438.6 278.6c12.5-12.5 12.5-32.8 0-45.3l-160-160c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L338.8 224 32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l306.7 0L233.4 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l160-160z"/></svg></button><span id="runState"></span></div>
+  </section>
+
+  <!-- 4 results -->
+  <section class="step locked" id="s4">
+    <div class="step-head"><span class="num">4</span><h2>Results</h2></div>
+    <div id="resultsEmpty" class="muted">Run the checks to see results here.</div>
+    <div id="results" class="hidden">
+      <div class="actions" style="justify-content:space-between;margin-bottom:16px">
+        <p class="small muted" id="runSummary" style="margin:0"></p>
+        <div class="actions"><button class="btn" id="dlXlsx" type="button">Download results (Excel) <svg viewBox="0 0 512 512" fill="currentColor" aria-hidden="true"><path d="M288 32c0-17.7-14.3-32-32-32s-32 14.3-32 32v242.7l-73.4-73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L288 274.7V32zM64 352c-35.3 0-64 28.7-64 64v32c0 35.3 28.7 64 64 64h384c35.3 0 64-28.7 64-64v-32c0-35.3-28.7-64-64-64H346.5l-45.3 45.3c-25 25-65.5 25-90.5 0L165.5 352H64z"/></svg></button><button class="btn secondary" id="dlCsv" type="button">Issues as CSV</button></div>
+      </div>
+      <div class="cards" id="cards"></div>
+      <div class="tabs" role="tablist" id="tabs"></div>
+      <div id="tabBody"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>Record Check runs entirely in your browser. It reads Excel files with SheetJS Community Edition (Apache License 2.0), which is built into this page. Check results before acting on them: a match score is a guide, not a decision.</p>
+    <p id="buildInfo">{{BUILD}}</p>
+  </div>
+</footer>
+<script>{{XLSX}}</script>
+<script>{{ENGINE}}</script>
+<script>{{UI}}</script>
+</body>
+</html>
