@@ -61,9 +61,9 @@ t('checks on a small made-up file', () => {
   ], rowNumbers: [2, 3, 4] };
   const r = RC.run(A, RC.guessMap(A.headers, RC.FIELDS_A), B, RC.guessMap(B.headers, RC.FIELDS_B), {});
   const codes = r.issues.map(i => i.code);
-  for (const c of ['1b', '1c', '1d', '1f', '1g', '2', '3a', '7']) assert.ok(codes.includes(c), 'expected ' + c + ' in ' + codes.join(','));
+  for (const c of ['1b', '2a', '2b', '2d', '2e', '3', '4a', '8']) assert.ok(codes.includes(c), 'expected ' + c + ' in ' + codes.join(','));
   assert.strictEqual(r.A[1].uidResolved, 'X1');
-  assert.strictEqual(r.issues[r.issues.length - 1].code, '7', 'filled-in UIDs come last');
+  assert.strictEqual(r.issues[r.issues.length - 1].code, '8', 'filled-in UIDs come last');
   for (let k = 1; k < r.issues.length; k++) assert.ok(r.issues[k - 1].priority <= r.issues[k].priority, 'sorted by priority');
 });
 
@@ -80,14 +80,24 @@ t('same name, unrelated DOBs far apart: still flagged, score halved', () => {
   const map = RC.guessMap(A.headers, RC.FIELDS_A);
   const r = RC.run(A, map, null, {}, {});
   const find = (c, x, y) => r.issues.find(i => i.code === c && [i.srcRow, i.tgtRow].sort().join() === [x, y].sort().join());
-  assert.ok(find('5a', 2, 3) && find('5b', 2, 3), 'still flagged');
-  assert.strictEqual(find('5a', 2, 3).confidence, 30, 'score 60 halved to 30');
-  assert.ok(/score halved/.test(find('5a', 2, 3).detail));
+  assert.ok(find('6a', 2, 3) && find('6b', 2, 3), 'still flagged');
+  assert.strictEqual(find('6a', 2, 3).confidence, 30, 'score 60 halved to 30');
+  assert.ok(/score halved/.test(find('6a', 2, 3).detail));
   assert.strictEqual(r.A[2].uidResolved, 'P2');
-  assert.strictEqual(find('5a', 5, 6).confidence, 88, 'close DOB: normal score');
-  assert.strictEqual(find('5a', 7, 8).confidence, 84, 'same birthday 20 years apart: likely typo, normal score');
+  assert.strictEqual(find('6a', 5, 6).confidence, 88, 'close DOB: normal score');
+  assert.strictEqual(find('6a', 7, 8).confidence, 84, 'same birthday 20 years apart: likely typo, normal score');
   const off = RC.run(A, map, null, {}, { maxDobYears: 0 });
-  assert.strictEqual(off.issues.find(i => i.code === '5a' && i.srcRow === 2 && i.tgtRow === 3).confidence, 60, 'rule off: full score');
+  assert.strictEqual(off.issues.find(i => i.code === '6a' && i.srcRow === 2 && i.tgtRow === 3).confidence, 60, 'rule off: full score');
   assert.strictEqual(off.A[2].uidResolved, null, 'rule off: two UIDs match, so not filled in');
+});
+t('1a uses the resolved UID', () => {
+  const A = { headers: ['UID', 'FIRST NAME', 'LAST NAME', 'DATE OF BIRTH', 'CHECK IN', 'EXIT DATE'], rows: [
+    ['Q1', 'Ana', 'Cruz', '1980-02-02', '2025-07-01', '2025-07-02'],
+    [null, 'Ana', 'Cruz', '1980-02-02', '2025-07-20', '2025-07-22']   // UID filled in: same UID, same month
+  ], rowNumbers: [2, 3] };
+  const r = RC.run(A, RC.guessMap(A.headers, RC.FIELDS_A), null, {}, {});
+  const i = r.issues.find(x => x.code === '1a');
+  assert.ok(i && i.srcRow === 2 && i.tgtRow === 3 && i.uid === 'Q1', '1a found through the filled-in UID');
+  assert.ok(/filled in from row 2/.test(i.detail));
 });
 console.log(n, 'checks passed');

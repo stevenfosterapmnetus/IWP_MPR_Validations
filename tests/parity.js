@@ -13,8 +13,12 @@ const mapB = RC.guessMap(B.headers, RC.FIELDS_B); delete mapB.first; delete mapB
 console.log('mapA', JSON.stringify(Object.fromEntries(Object.entries(mapA).map(([k, v]) => [k, A.headers[v]]))));
 console.log('mapB', JSON.stringify(Object.fromEntries(Object.entries(mapB).map(([k, v]) => [k, B.headers[v]]))));
 const res = RC.run(A, mapA, B, mapB, { labelA: 'MPR', labelB: 'HMIS' });
-const mine = res.issues.map(i => [i.code, i.srcRow ?? '', i.tgtRow ?? '', i.uid ?? '', i.confidence ?? ''].join(','));
-const pbi = csv(S('pbi_issues.csv')).slice(1).map(r => [String(r[1]).trim(), r[2] ?? '', r[3] ?? '', r[4] ?? '', r[5] ?? ''].join(','));
+// Intended differences from Power BI: 1a uses the resolved UID here (the report uses the UID as entered).
+// The report still uses the old codes, so its codes are converted to the page's numbering first.
+const OLD = { '1a': '1a', '1b': '1b', '1c': '2a', '1d': '2b', '1e': '2c', '1f': '2d', '1g': '2e', '1h': '2f', '2': '3', '3a': '4a', '3b': '4b', '3c': '4c', '4': '5', '5a': '6a', '5b': '6b', '5c': '6c', '5d': '6d', '6': '7', '7': '8' };
+const SKIP = new Set(['1a']);
+const mine = res.issues.filter(i => !SKIP.has(i.code)).map(i => [i.code, i.srcRow ?? '', i.tgtRow ?? '', i.uid ?? '', i.confidence ?? ''].join(','));
+const pbi = csv(S('pbi_issues.csv')).slice(1).map(r => { r[1] = OLD[String(r[1]).trim()]; return r; }).filter(r => !SKIP.has(r[1])).map(r => [r[1], r[2] ?? '', r[3] ?? '', r[4] ?? '', r[5] ?? ''].join(','));
 let bad = 0; const n = Math.max(mine.length, pbi.length);
 for (let k = 0; k < n; k++) if (mine[k] !== pbi[k]) { bad++; console.log('DIFF', k + 1, 'engine:', mine[k], ' pbi:', pbi[k]); }
 console.log('issues engine', mine.length, 'pbi', pbi.length, 'differences', bad);

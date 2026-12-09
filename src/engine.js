@@ -224,7 +224,7 @@
 
   // ---------------------------------------------------------------- run
   var TIER_NAMES = ['First+Last+DOB', 'Last/First swapped+DOB', 'First+Last only', 'Last/First swapped only'];
-  var GROUPS = ['Identity - duplicate UID / multiple identities', 'Household', 'Coverage between the files', 'Names', 'Demographics', 'Other', 'UID filled in (backfilled)'];
+  var GROUPS = ['Stays - same UID in a month / overlapping', 'Identity - duplicate UID / multiple identities', 'Household', 'Coverage between the files', 'Names', 'Demographics', 'Other', 'UID filled in (backfilled)'];
 
   function run(tableA, mapA, tableB, mapB, options) {
     var o = Object.assign({ minConfidence: 80, nameFloor: 0.75, maxDobYears: 10, dayFirst: false, onlyInBWindow: true, labelA: 'Records', labelB: 'Reference', checks: {} }, options || {});
@@ -397,12 +397,13 @@
     var exactPairs = pairs.filter(function (p) { return p.exact; });
     var similarPairs = pairs.filter(function (p) { return !p.exact && p.confidence >= o.minConfidence; });
 
-    // 1a same UID (as entered) on more than one record in the same start month
-    groupBy(A.filter(function (r) { return r.uidEntered && r.stayMonth != null; }), function (r) { return r.uidEntered + '#' + r.stayMonth; }).forEach(function (g) {
+    // 1a same UID (resolved: entered, or filled in from another row) on more than one record in the same start month
+    var uidHow = function (r) { return r.uidEntered ? '' : ' [UID filled in from row ' + r.srcRow + ']'; };
+    groupBy(A.filter(function (r) { return r.uidResolved && r.stayMonth != null; }), function (r) { return r.uidResolved + '#' + r.stayMonth; }).forEach(function (g) {
       if (g.length < 2) return;
       g.sort(function (x, y) { return x.row - y.row; });
       var mo = ymd(g[0].start), mname = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][mo.m - 1] + ' ' + mo.y;
-      allPairs(g, function (a, b) { add('1a', 'Same UID on more than one record in a month', a, LA, b, a.uidEntered, null, g.length + ' records in ' + mname + ': ' + stayText(a) + ' | ' + stayText(b) + (overlaps(a, b) ? ' | DATES OVERLAP' : '')); });
+      allPairs(g, function (a, b) { add('1a', 'Same UID on more than one record in a month', a, LA, b, a.uidResolved, null, g.length + ' records in ' + mname + ': ' + stayText(a) + uidHow(a) + ' | ' + stayText(b) + uidHow(b) + (overlaps(a, b) ? ' | DATES OVERLAP' : '')); });
     });
     var multi = []; byResolved.forEach(function (g) { if (g.length > 1) multi.push(g.slice().sort(function (x, y) { return x.row - y.row; })); });
     // 1b overlapping stays
@@ -412,32 +413,32 @@
       allPairs(g, function (a, b) {
         if (sameName(a, b) && a.dob === b.dob) return;
         var how = function (r) { return r.uidEntered ? 'entered' : 'filled in'; };
-        add('1c', 'Same UID - different name or DOB', a, LA, b, a.uidResolved, null,
+        add('2a', 'Same UID - different name or DOB', a, LA, b, a.uidResolved, null,
           'UID ' + a.uidResolved + ': \'' + nameOf(a) + '\' DOB ' + dfmt(a.dob) + ' (row ' + a.row + ', UID ' + how(a) + ') vs \'' + nameOf(b) + '\' DOB ' + dfmt(b.dob) + ' (row ' + b.row + ', UID ' + how(b) + ') | differs on: ' + [sameName(a, b) ? null : 'NAME', a.dob !== b.dob ? 'DOB' : null].filter(Boolean).join(', '));
       });
     });
     // 1d identical name + close DOB, different UIDs entered
     exactPairs.forEach(function (p) {
       if (p.a.uidEntered && p.b.uidEntered && p.a.uidEntered !== p.b.uidEntered && p.confidence >= o.minConfidence && p.dobScore >= 0.85)
-        add('1d', 'Same name + DOB with different UIDs', p.a, LA, p.b, p.a.uidEntered, p.confidence, p.matchType + ': \'' + p.a.name + '\' DOB ' + dfmt(p.a.dob) + ' UID ' + p.a.uidEntered + ' (row ' + p.a.row + ') vs \'' + p.b.name + '\' DOB ' + dfmt(p.b.dob) + ' UID ' + p.b.uidEntered + ' (row ' + p.b.row + ')');
+        add('2b', 'Same name + DOB with different UIDs', p.a, LA, p.b, p.a.uidEntered, p.confidence, p.matchType + ': \'' + p.a.name + '\' DOB ' + dfmt(p.a.dob) + ' UID ' + p.a.uidEntered + ' (row ' + p.a.row + ') vs \'' + p.b.name + '\' DOB ' + dfmt(p.b.dob) + ' UID ' + p.b.uidEntered + ' (row ' + p.b.row + ')');
     });
     // 1e similar names should share a UID
     similarPairs.forEach(function (p) {
       var su = p.a.uidResolved, tu = p.b.uidResolved;
       if (su && tu && su === tu) return;
       var d = !su && !tu ? 'Neither record has a UID' : !su ? 'Row ' + p.a.row + ' has no UID; row ' + p.b.row + ' has ' + tu : !tu ? 'Row ' + p.b.row + ' has no UID; row ' + p.a.row + ' has ' + su : 'Different UIDs: ' + su + ' (row ' + p.a.row + ') vs ' + tu + ' (row ' + p.b.row + ')';
-      add('1e', 'Similar name - UID differs or missing', p.a, LA, p.b, su, p.confidence, d + ' | \'' + p.a.name + '\' vs \'' + p.b.name + '\' | DOB ' + dfmt(p.a.dob) + ' vs ' + dfmt(p.b.dob));
+      add('2c', 'Similar name - UID differs or missing', p.a, LA, p.b, su, p.confidence, d + ' | \'' + p.a.name + '\' vs \'' + p.b.name + '\' | DOB ' + dfmt(p.a.dob) + ' vs ' + dfmt(p.b.dob));
     });
     // 1f-1h against the reference file
     var src = function (v) { return LA + ' UID ' + v.uid + ' (' + (v.r.uidEntered ? 'entered' : 'filled in from row ' + v.r.srcRow) + ')'; };
     refRows.forEach(function (v) {
-      if (v.otherUIDs && v.uid) add('1f', LB + ' has the person under a different UID', v.r, LB, v.matchRec, v.uid, v.matchConfidence,
+      if (v.otherUIDs && v.uid) add('2d', LB + ' has the person under a different UID', v.r, LB, v.matchRec, v.uid, v.matchConfidence,
         src(v) + ' \'' + v.r.name + '\' DOB ' + dfmt(v.r.dob) + ' | ' + LB + ' has \'' + v.matchRec.client + '\' DOB ' + dfmt(v.matchRec.dob) + ' under UID ' + v.otherUIDs + ' (' + v.matchMethod + ')' + (v.found === 'Yes' ? ' | the ' + LA + ' UID is also in ' + LB + ' as \'' + v.h.client + '\' (row ' + v.h.row + ')' : ' | the ' + LA + ' UID is not in ' + LB));
-      if (v.nameCheck && v.nameCheck !== 'Match') add('1g', LB + ' name differs for the UID', v.r, LB, v.h, v.uid, v.uidConfidence, src(v) + ': ' + LA + ' name \'' + v.r.name + '\' vs ' + LB + ' \'' + v.h.client + '\' (' + v.nameCheck + ', name score ' + v.nameScore + ')');
-      if (v.dobCheck === 'Different') add('1h', LB + ' DOB differs for the UID', v.r, LB, v.h, v.uid, v.uidConfidence, src(v) + ' \'' + v.r.name + '\': ' + LA + ' DOB ' + dfmt(v.r.dob) + ' vs ' + LB + ' DOB ' + dfmt(v.h.dob) + ' (\'' + v.h.client + '\')');
+      if (v.nameCheck && v.nameCheck !== 'Match') add('2e', LB + ' name differs for the UID', v.r, LB, v.h, v.uid, v.uidConfidence, src(v) + ': ' + LA + ' name \'' + v.r.name + '\' vs ' + LB + ' \'' + v.h.client + '\' (' + v.nameCheck + ', name score ' + v.nameScore + ')');
+      if (v.dobCheck === 'Different') add('2f', LB + ' DOB differs for the UID', v.r, LB, v.h, v.uid, v.uidConfidence, src(v) + ' \'' + v.r.name + '\': ' + LA + ' DOB ' + dfmt(v.r.dob) + ' vs ' + LB + ' DOB ' + dfmt(v.h.dob) + ' (\'' + v.h.client + '\')');
     });
     // 2 household
-    A.forEach(function (r) { if (r.flagHousehold) add('2', 'Household check', r, LA, r, r.uidEntered, null, r.flagHousehold); });
+    A.forEach(function (r) { if (r.flagHousehold) add('3', 'Household check', r, LA, r, r.uidEntered, null, r.flagHousehold); });
     // 3a only in the reference file
     var windowStart = null, windowEnd = null;
     if (B) {
@@ -448,20 +449,20 @@
       groupBy(cands, function (h) { return h.uid; }).forEach(function (g, u) {
         g.sort(function (x, y) { return x.row - y.row; });
         var h = g[0];
-        add('3a', 'Only in ' + LB + ' - UID not in ' + LA, null, LB, h, u, null,
+        add('4a', 'Only in ' + LB + ' - UID not in ' + LA, null, LB, h, u, null,
           LB + ' UID ' + u + ' \'' + h.client + '\' DOB ' + dfmt(h.dob) + ' has ' + g.length + ' record(s)' + (useWin ? ' in the ' + LA + ' date range ' + dfmt(windowStart) + ' to ' + dfmt(windowEnd) : '') + ' (rows ' + g.slice(0, 10).map(function (x) { return x.row; }).join(', ') + (g.length > 10 ? ' ...' : '') + '; first ' + dfmt(h.start) + ' to ' + dfmt(h.end) + ') but no ' + LA + ' record has this UID');
       });
       refRows.forEach(function (v) {
-        if (v.found === 'No' && !v.otherUIDs) add('3b', 'Only in ' + LA + ' - UID not in ' + LB, v.r, LB, null, v.uid, null, src(v) + ' for \'' + v.r.name + '\' DOB ' + dfmt(v.r.dob) + ' is not in ' + LB + ', and ' + LB + ' has no record with this name');
-        if (!v.uid) add('3c', 'No UID in ' + LA + ' - check ' + LB, v.r, LB, v.matchRec, null, v.matchConfidence, 'No UID for \'' + v.r.name + '\' DOB ' + dfmt(v.r.dob) + (v.matchUIDs ? ' | ' + LB + ' UID ' + v.matchUIDs + ' (\'' + v.matchRec.client + '\', ' + v.matchMethod + ')' : ' | not found in ' + LB + ' by name'));
+        if (v.found === 'No' && !v.otherUIDs) add('4b', 'Only in ' + LA + ' - UID not in ' + LB, v.r, LB, null, v.uid, null, src(v) + ' for \'' + v.r.name + '\' DOB ' + dfmt(v.r.dob) + ' is not in ' + LB + ', and ' + LB + ' has no record with this name');
+        if (!v.uid) add('4c', 'No UID in ' + LA + ' - check ' + LB, v.r, LB, v.matchRec, null, v.matchConfidence, 'No UID for \'' + v.r.name + '\' DOB ' + dfmt(v.r.dob) + (v.matchUIDs ? ' | ' + LB + ' UID ' + v.matchUIDs + ' (\'' + v.matchRec.client + '\', ' + v.matchMethod + ')' : ' | not found in ' + LB + ' by name'));
       });
     }
     // 4 names
     similarPairs.forEach(function (p) {
-      add('4', 'Name mismatch - possible misspelling', p.a, LA, p.b, p.a.uidResolved, p.confidence, p.matchType + ': \'' + p.a.name + '\' vs \'' + p.b.name + '\' | DOB ' + dfmt(p.a.dob) + ' vs ' + dfmt(p.b.dob) + ' | ' + uidText(p.a.uidResolved) + ' vs ' + uidText(p.b.uidResolved) + ' | name score ' + p.nameScore + ', DOB score ' + p.dobScore + (p.differences ? ' | differs on: ' + p.differences : ''));
+      add('5', 'Name mismatch - possible misspelling', p.a, LA, p.b, p.a.uidResolved, p.confidence, p.matchType + ': \'' + p.a.name + '\' vs \'' + p.b.name + '\' | DOB ' + dfmt(p.a.dob) + ' vs ' + dfmt(p.b.dob) + ' | ' + uidText(p.a.uidResolved) + ' vs ' + uidText(p.b.uidResolved) + ' | name score ' + p.nameScore + ', DOB score ' + p.dobScore + (p.differences ? ' | differs on: ' + p.differences : ''));
     });
     // 5 demographics (same name). DOB differences between records sharing a UID are already 1c.
-    [['5a', 'Same name - different DOB', 'DOB', 'dob'], ['5b', 'Same name - different gender', 'gender', 'gender'], ['5c', 'Same name - different veteran status', 'veteran', 'veteran'], ['5d', 'Same name - different disability status', 'disability', 'disability']].forEach(function (c) {
+    [['6a', 'Same name - different DOB', 'DOB', 'dob'], ['6b', 'Same name - different gender', 'gender', 'gender'], ['6c', 'Same name - different veteran status', 'veteran', 'veteran'], ['6d', 'Same name - different disability status', 'disability', 'disability']].forEach(function (c) {
       if (c[3] !== 'dob' && mapA[c[3]] == null) return;
       exactPairs.forEach(function (p) {
         var x = p.a[c[3]], y = p.b[c[3]];
@@ -475,8 +476,8 @@
     // 6 / 7 backfill
     A.forEach(function (r) {
       if (!(r.tier > 0)) return;
-      if (!r.uidResolved) add('6', 'UID match ambiguous', rowOf.get(+r.candRows.split(', ')[0]), LA, r, null, null, r.method + ': rows ' + r.candRows + ' carry different UIDs - UID not filled in');
-      else add('7', 'UID filled in (backfilled)', rowOf.get(r.srcRow), LA, r, r.uidResolved, null, 'Tier ' + r.tier + ' (' + r.method + '): UID ' + r.uidResolved + ' copied from row ' + r.srcRow + ' to row ' + r.row + '. Matching rows: ' + r.candRows);
+      if (!r.uidResolved) add('7', 'UID match ambiguous', rowOf.get(+r.candRows.split(', ')[0]), LA, r, null, null, r.method + ': rows ' + r.candRows + ' carry different UIDs - UID not filled in');
+      else add('8', 'UID filled in (backfilled)', rowOf.get(r.srcRow), LA, r, r.uidResolved, null, 'Tier ' + r.tier + ' (' + r.method + '): UID ' + r.uidResolved + ' copied from row ' + r.srcRow + ' to row ' + r.row + '. Matching rows: ' + r.candRows);
     });
 
     var nz = function (v) { return v == null ? -Infinity : v; };

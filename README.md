@@ -22,22 +22,25 @@ Issues are sorted by priority. Filled-in UIDs are always last.
 
 | Priority | Code | Check |
 |---|---|---|
-| 1 Identity | 1a | Same UID (as entered) on more than one record in a start month; "DATES OVERLAP" when the stays overlap |
+| 1 Stays | 1a | Same UID (entered, or filled in from another row) on more than one record in a start month; "DATES OVERLAP" when the stays overlap |
 | | 1b | Overlapping stays for the same UID (after filling in missing UIDs) |
-| | 1c | Same UID with a different name or date of birth |
-| | 1d | Same name and DOB (score at least the setting, DOB score at least 0.85) entered with different UIDs |
-| | 1e | Similar names (possible misspellings) whose UIDs differ or are missing |
-| | 1f | The reference file has this person, by name, under a different UID |
-| | 1g | The reference file has a different name for the UID |
-| | 1h | The reference file has a different DOB for the UID |
-| 2 Household | 2 | No UID but household 1 or more, or a UID but household below 1 |
-| 3 Coverage | 3a | UID only in the reference file (by default only records inside the records file's date range) |
-| | 3b | UID only in the records file, and the reference file has no one by that name |
-| | 3c | No UID in the records file: shows the reference file's UID when the person is found by name |
-| 4 Names | 4 | Name mismatch, possible misspelling (score at least the setting) |
-| 5 Demographics | 5a-5d | Same name with a different DOB, gender, veteran or disability status |
-| 6 Other | 6 | A missing UID could not be filled in because the matching rows carry different UIDs |
-| 7 Filled in | 7 | A missing UID was filled in from another row (shown last) |
+| 2 Identity | 2a | Same UID with a different name or date of birth |
+| | 2b | Same name and DOB (score at least the setting, DOB score at least 0.85) entered with different UIDs |
+| | 2c | Similar names (possible misspellings) whose UIDs differ or are missing |
+| | 2d | The reference file has this person, by name, under a different UID |
+| | 2e | The reference file has a different name for the UID |
+| | 2f | The reference file has a different DOB for the UID |
+| 3 Household | 3 | No UID but household 1 or more, or a UID but household below 1 |
+| 4 Coverage | 4a | UID only in the reference file (by default only records inside the records file's date range) |
+| | 4b | UID only in the records file, and the reference file has no one by that name |
+| | 4c | No UID in the records file: shows the reference file's UID when the person is found by name |
+| 5 Names | 5 | Name mismatch, possible misspelling (score at least the setting) |
+| 6 Demographics | 6a-6d | Same name with a different DOB, gender, veteran or disability status |
+| 7 Other | 7 | A missing UID could not be filled in because the matching rows carry different UIDs |
+| 8 Filled in | 8 | A missing UID was filled in from another row (shown last) |
+
+Codes changed in version 1.1. Stays (1a, 1b) were already 1a and 1b. Everything else moved: old 1c-1h are now 2a-2f,
+and old 2 to 7 are now 3 to 8. Saved settings are converted automatically. The Power BI report still uses the old codes.
 
 **Filling in missing UIDs** looks for rows that have a UID, in this order, and stops at the first that matches:
 1 first + last + DOB, 2 first/last swapped + DOB, 3 first + last, 4 first/last swapped.

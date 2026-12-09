@@ -101,7 +101,7 @@ details.more summary{cursor:pointer;font-weight:700;color:var(--apm-navy);font-s
 @media (max-width:760px){.checks{columns:1}}
 
 /* summary cards: solid navy, 16px radius */
-.cards{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:var(--space-3);margin-bottom:var(--space-5)}
+.cards{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:var(--space-3);margin-bottom:var(--space-5)}
 .card{background:var(--apm-navy);color:#fff;border-radius:var(--radius-card);padding:var(--space-4);border:0;text-align:left;font:inherit;cursor:pointer;transition:background var(--dur) var(--ease)}
 .card:hover,.card.on{background:var(--apm-royal-deep)}
 .card.on{box-shadow:inset 0 0 0 3px var(--apm-orange)}
@@ -131,7 +131,7 @@ table.data tr.open td{background:var(--apm-grey-100)}
 table.data td.nr{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 table.data td.detail{min-width:300px;width:45%}
 .pri{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;border-radius:50%;font-weight:800;font-size:13px;color:#fff;background:var(--apm-navy)}
-.pri.p1{background:var(--apm-magenta)}.pri.p2{background:var(--apm-berry)}.pri.p3{background:var(--apm-violet)}.pri.p4{background:var(--apm-royal)}.pri.p5{background:var(--apm-navy)}.pri.p6{background:var(--apm-grey-500)}.pri.p7{background:var(--apm-rule);color:var(--apm-navy)}
+.pri.p1{background:var(--apm-magenta)}.pri.p2{background:var(--apm-berry)}.pri.p3{background:var(--apm-violet)}.pri.p4{background:var(--apm-royal)}.pri.p5{background:var(--apm-royal-deep)}.pri.p6{background:var(--apm-navy)}.pri.p7{background:var(--apm-grey-500)}.pri.p8{background:var(--apm-rule);color:var(--apm-navy)}
 .type{font-weight:700;color:var(--apm-navy);display:inline-block;min-width:190px}
 .more-rows{padding:var(--space-3);text-align:center}
 .empty{padding:var(--space-6);text-align:center;color:var(--apm-grey-500)}
@@ -249,7 +249,7 @@ table.data td.detail{min-width:300px;width:45%}
 <footer class="foot">
   <div class="wrap">
     <p>Record Check runs entirely in your browser. It reads Excel files with SheetJS Community Edition (Apache License 2.0), which is built into this page. Check results before acting on them: a match score is a guide, not a decision.</p>
-    <p id="buildInfo">Record Check version 1.0.0.</p>
+    <p id="buildInfo">Record Check version 1.1.0.</p>
   </div>
 </footer>
 <script>/*! xlsx.js (C) 2013-present SheetJS -- http://sheetjs.com */
@@ -501,7 +501,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 
   // ---------------------------------------------------------------- run
   var TIER_NAMES = ['First+Last+DOB', 'Last/First swapped+DOB', 'First+Last only', 'Last/First swapped only'];
-  var GROUPS = ['Identity - duplicate UID / multiple identities', 'Household', 'Coverage between the files', 'Names', 'Demographics', 'Other', 'UID filled in (backfilled)'];
+  var GROUPS = ['Stays - same UID in a month / overlapping', 'Identity - duplicate UID / multiple identities', 'Household', 'Coverage between the files', 'Names', 'Demographics', 'Other', 'UID filled in (backfilled)'];
 
   function run(tableA, mapA, tableB, mapB, options) {
     var o = Object.assign({ minConfidence: 80, nameFloor: 0.75, maxDobYears: 10, dayFirst: false, onlyInBWindow: true, labelA: 'Records', labelB: 'Reference', checks: {} }, options || {});
@@ -674,12 +674,13 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     var exactPairs = pairs.filter(function (p) { return p.exact; });
     var similarPairs = pairs.filter(function (p) { return !p.exact && p.confidence >= o.minConfidence; });
 
-    // 1a same UID (as entered) on more than one record in the same start month
-    groupBy(A.filter(function (r) { return r.uidEntered && r.stayMonth != null; }), function (r) { return r.uidEntered + '#' + r.stayMonth; }).forEach(function (g) {
+    // 1a same UID (resolved: entered, or filled in from another row) on more than one record in the same start month
+    var uidHow = function (r) { return r.uidEntered ? '' : ' [UID filled in from row ' + r.srcRow + ']'; };
+    groupBy(A.filter(function (r) { return r.uidResolved && r.stayMonth != null; }), function (r) { return r.uidResolved + '#' + r.stayMonth; }).forEach(function (g) {
       if (g.length < 2) return;
       g.sort(function (x, y) { return x.row - y.row; });
       var mo = ymd(g[0].start), mname = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][mo.m - 1] + ' ' + mo.y;
-      allPairs(g, function (a, b) { add('1a', 'Same UID on more than one record in a month', a, LA, b, a.uidEntered, null, g.length + ' records in ' + mname + ': ' + stayText(a) + ' | ' + stayText(b) + (overlaps(a, b) ? ' | DATES OVERLAP' : '')); });
+      allPairs(g, function (a, b) { add('1a', 'Same UID on more than one record in a month', a, LA, b, a.uidResolved, null, g.length + ' records in ' + mname + ': ' + stayText(a) + uidHow(a) + ' | ' + stayText(b) + uidHow(b) + (overlaps(a, b) ? ' | DATES OVERLAP' : '')); });
     });
     var multi = []; byResolved.forEach(function (g) { if (g.length > 1) multi.push(g.slice().sort(function (x, y) { return x.row - y.row; })); });
     // 1b overlapping stays
@@ -689,32 +690,32 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       allPairs(g, function (a, b) {
         if (sameName(a, b) && a.dob === b.dob) return;
         var how = function (r) { return r.uidEntered ? 'entered' : 'filled in'; };
-        add('1c', 'Same UID - different name or DOB', a, LA, b, a.uidResolved, null,
+        add('2a', 'Same UID - different name or DOB', a, LA, b, a.uidResolved, null,
           'UID ' + a.uidResolved + ': \'' + nameOf(a) + '\' DOB ' + dfmt(a.dob) + ' (row ' + a.row + ', UID ' + how(a) + ') vs \'' + nameOf(b) + '\' DOB ' + dfmt(b.dob) + ' (row ' + b.row + ', UID ' + how(b) + ') | differs on: ' + [sameName(a, b) ? null : 'NAME', a.dob !== b.dob ? 'DOB' : null].filter(Boolean).join(', '));
       });
     });
     // 1d identical name + close DOB, different UIDs entered
     exactPairs.forEach(function (p) {
       if (p.a.uidEntered && p.b.uidEntered && p.a.uidEntered !== p.b.uidEntered && p.confidence >= o.minConfidence && p.dobScore >= 0.85)
-        add('1d', 'Same name + DOB with different UIDs', p.a, LA, p.b, p.a.uidEntered, p.confidence, p.matchType + ': \'' + p.a.name + '\' DOB ' + dfmt(p.a.dob) + ' UID ' + p.a.uidEntered + ' (row ' + p.a.row + ') vs \'' + p.b.name + '\' DOB ' + dfmt(p.b.dob) + ' UID ' + p.b.uidEntered + ' (row ' + p.b.row + ')');
+        add('2b', 'Same name + DOB with different UIDs', p.a, LA, p.b, p.a.uidEntered, p.confidence, p.matchType + ': \'' + p.a.name + '\' DOB ' + dfmt(p.a.dob) + ' UID ' + p.a.uidEntered + ' (row ' + p.a.row + ') vs \'' + p.b.name + '\' DOB ' + dfmt(p.b.dob) + ' UID ' + p.b.uidEntered + ' (row ' + p.b.row + ')');
     });
     // 1e similar names should share a UID
     similarPairs.forEach(function (p) {
       var su = p.a.uidResolved, tu = p.b.uidResolved;
       if (su && tu && su === tu) return;
       var d = !su && !tu ? 'Neither record has a UID' : !su ? 'Row ' + p.a.row + ' has no UID; row ' + p.b.row + ' has ' + tu : !tu ? 'Row ' + p.b.row + ' has no UID; row ' + p.a.row + ' has ' + su : 'Different UIDs: ' + su + ' (row ' + p.a.row + ') vs ' + tu + ' (row ' + p.b.row + ')';
-      add('1e', 'Similar name - UID differs or missing', p.a, LA, p.b, su, p.confidence, d + ' | \'' + p.a.name + '\' vs \'' + p.b.name + '\' | DOB ' + dfmt(p.a.dob) + ' vs ' + dfmt(p.b.dob));
+      add('2c', 'Similar name - UID differs or missing', p.a, LA, p.b, su, p.confidence, d + ' | \'' + p.a.name + '\' vs \'' + p.b.name + '\' | DOB ' + dfmt(p.a.dob) + ' vs ' + dfmt(p.b.dob));
     });
     // 1f-1h against the reference file
     var src = function (v) { return LA + ' UID ' + v.uid + ' (' + (v.r.uidEntered ? 'entered' : 'filled in from row ' + v.r.srcRow) + ')'; };
     refRows.forEach(function (v) {
-      if (v.otherUIDs && v.uid) add('1f', LB + ' has the person under a different UID', v.r, LB, v.matchRec, v.uid, v.matchConfidence,
+      if (v.otherUIDs && v.uid) add('2d', LB + ' has the person under a different UID', v.r, LB, v.matchRec, v.uid, v.matchConfidence,
         src(v) + ' \'' + v.r.name + '\' DOB ' + dfmt(v.r.dob) + ' | ' + LB + ' has \'' + v.matchRec.client + '\' DOB ' + dfmt(v.matchRec.dob) + ' under UID ' + v.otherUIDs + ' (' + v.matchMethod + ')' + (v.found === 'Yes' ? ' | the ' + LA + ' UID is also in ' + LB + ' as \'' + v.h.client + '\' (row ' + v.h.row + ')' : ' | the ' + LA + ' UID is not in ' + LB));
-      if (v.nameCheck && v.nameCheck !== 'Match') add('1g', LB + ' name differs for the UID', v.r, LB, v.h, v.uid, v.uidConfidence, src(v) + ': ' + LA + ' name \'' + v.r.name + '\' vs ' + LB + ' \'' + v.h.client + '\' (' + v.nameCheck + ', name score ' + v.nameScore + ')');
-      if (v.dobCheck === 'Different') add('1h', LB + ' DOB differs for the UID', v.r, LB, v.h, v.uid, v.uidConfidence, src(v) + ' \'' + v.r.name + '\': ' + LA + ' DOB ' + dfmt(v.r.dob) + ' vs ' + LB + ' DOB ' + dfmt(v.h.dob) + ' (\'' + v.h.client + '\')');
+      if (v.nameCheck && v.nameCheck !== 'Match') add('2e', LB + ' name differs for the UID', v.r, LB, v.h, v.uid, v.uidConfidence, src(v) + ': ' + LA + ' name \'' + v.r.name + '\' vs ' + LB + ' \'' + v.h.client + '\' (' + v.nameCheck + ', name score ' + v.nameScore + ')');
+      if (v.dobCheck === 'Different') add('2f', LB + ' DOB differs for the UID', v.r, LB, v.h, v.uid, v.uidConfidence, src(v) + ' \'' + v.r.name + '\': ' + LA + ' DOB ' + dfmt(v.r.dob) + ' vs ' + LB + ' DOB ' + dfmt(v.h.dob) + ' (\'' + v.h.client + '\')');
     });
     // 2 household
-    A.forEach(function (r) { if (r.flagHousehold) add('2', 'Household check', r, LA, r, r.uidEntered, null, r.flagHousehold); });
+    A.forEach(function (r) { if (r.flagHousehold) add('3', 'Household check', r, LA, r, r.uidEntered, null, r.flagHousehold); });
     // 3a only in the reference file
     var windowStart = null, windowEnd = null;
     if (B) {
@@ -725,20 +726,20 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       groupBy(cands, function (h) { return h.uid; }).forEach(function (g, u) {
         g.sort(function (x, y) { return x.row - y.row; });
         var h = g[0];
-        add('3a', 'Only in ' + LB + ' - UID not in ' + LA, null, LB, h, u, null,
+        add('4a', 'Only in ' + LB + ' - UID not in ' + LA, null, LB, h, u, null,
           LB + ' UID ' + u + ' \'' + h.client + '\' DOB ' + dfmt(h.dob) + ' has ' + g.length + ' record(s)' + (useWin ? ' in the ' + LA + ' date range ' + dfmt(windowStart) + ' to ' + dfmt(windowEnd) : '') + ' (rows ' + g.slice(0, 10).map(function (x) { return x.row; }).join(', ') + (g.length > 10 ? ' ...' : '') + '; first ' + dfmt(h.start) + ' to ' + dfmt(h.end) + ') but no ' + LA + ' record has this UID');
       });
       refRows.forEach(function (v) {
-        if (v.found === 'No' && !v.otherUIDs) add('3b', 'Only in ' + LA + ' - UID not in ' + LB, v.r, LB, null, v.uid, null, src(v) + ' for \'' + v.r.name + '\' DOB ' + dfmt(v.r.dob) + ' is not in ' + LB + ', and ' + LB + ' has no record with this name');
-        if (!v.uid) add('3c', 'No UID in ' + LA + ' - check ' + LB, v.r, LB, v.matchRec, null, v.matchConfidence, 'No UID for \'' + v.r.name + '\' DOB ' + dfmt(v.r.dob) + (v.matchUIDs ? ' | ' + LB + ' UID ' + v.matchUIDs + ' (\'' + v.matchRec.client + '\', ' + v.matchMethod + ')' : ' | not found in ' + LB + ' by name'));
+        if (v.found === 'No' && !v.otherUIDs) add('4b', 'Only in ' + LA + ' - UID not in ' + LB, v.r, LB, null, v.uid, null, src(v) + ' for \'' + v.r.name + '\' DOB ' + dfmt(v.r.dob) + ' is not in ' + LB + ', and ' + LB + ' has no record with this name');
+        if (!v.uid) add('4c', 'No UID in ' + LA + ' - check ' + LB, v.r, LB, v.matchRec, null, v.matchConfidence, 'No UID for \'' + v.r.name + '\' DOB ' + dfmt(v.r.dob) + (v.matchUIDs ? ' | ' + LB + ' UID ' + v.matchUIDs + ' (\'' + v.matchRec.client + '\', ' + v.matchMethod + ')' : ' | not found in ' + LB + ' by name'));
       });
     }
     // 4 names
     similarPairs.forEach(function (p) {
-      add('4', 'Name mismatch - possible misspelling', p.a, LA, p.b, p.a.uidResolved, p.confidence, p.matchType + ': \'' + p.a.name + '\' vs \'' + p.b.name + '\' | DOB ' + dfmt(p.a.dob) + ' vs ' + dfmt(p.b.dob) + ' | ' + uidText(p.a.uidResolved) + ' vs ' + uidText(p.b.uidResolved) + ' | name score ' + p.nameScore + ', DOB score ' + p.dobScore + (p.differences ? ' | differs on: ' + p.differences : ''));
+      add('5', 'Name mismatch - possible misspelling', p.a, LA, p.b, p.a.uidResolved, p.confidence, p.matchType + ': \'' + p.a.name + '\' vs \'' + p.b.name + '\' | DOB ' + dfmt(p.a.dob) + ' vs ' + dfmt(p.b.dob) + ' | ' + uidText(p.a.uidResolved) + ' vs ' + uidText(p.b.uidResolved) + ' | name score ' + p.nameScore + ', DOB score ' + p.dobScore + (p.differences ? ' | differs on: ' + p.differences : ''));
     });
     // 5 demographics (same name). DOB differences between records sharing a UID are already 1c.
-    [['5a', 'Same name - different DOB', 'DOB', 'dob'], ['5b', 'Same name - different gender', 'gender', 'gender'], ['5c', 'Same name - different veteran status', 'veteran', 'veteran'], ['5d', 'Same name - different disability status', 'disability', 'disability']].forEach(function (c) {
+    [['6a', 'Same name - different DOB', 'DOB', 'dob'], ['6b', 'Same name - different gender', 'gender', 'gender'], ['6c', 'Same name - different veteran status', 'veteran', 'veteran'], ['6d', 'Same name - different disability status', 'disability', 'disability']].forEach(function (c) {
       if (c[3] !== 'dob' && mapA[c[3]] == null) return;
       exactPairs.forEach(function (p) {
         var x = p.a[c[3]], y = p.b[c[3]];
@@ -752,8 +753,8 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     // 6 / 7 backfill
     A.forEach(function (r) {
       if (!(r.tier > 0)) return;
-      if (!r.uidResolved) add('6', 'UID match ambiguous', rowOf.get(+r.candRows.split(', ')[0]), LA, r, null, null, r.method + ': rows ' + r.candRows + ' carry different UIDs - UID not filled in');
-      else add('7', 'UID filled in (backfilled)', rowOf.get(r.srcRow), LA, r, r.uidResolved, null, 'Tier ' + r.tier + ' (' + r.method + '): UID ' + r.uidResolved + ' copied from row ' + r.srcRow + ' to row ' + r.row + '. Matching rows: ' + r.candRows);
+      if (!r.uidResolved) add('7', 'UID match ambiguous', rowOf.get(+r.candRows.split(', ')[0]), LA, r, null, null, r.method + ': rows ' + r.candRows + ' carry different UIDs - UID not filled in');
+      else add('8', 'UID filled in (backfilled)', rowOf.get(r.srcRow), LA, r, r.uidResolved, null, 'Tier ' + r.tier + ' (' + r.method + '): UID ' + r.uidResolved + ' copied from row ' + r.srcRow + ' to row ' + r.row + '. Matching rows: ' + r.candRows);
     });
 
     var nz = function (v) { return v == null ? -Infinity : v; };
@@ -795,17 +796,21 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 
   // ---------------------------------------------------------------- saved settings (never data)
   var KEY = 'recordcheck.settings.v1';
-  function loadSaved() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
+  // Check codes were renumbered in 1.1 (stays became priority 1, identity 2). Settings saved before that are converted.
+  var OLD_CODES = { '1a': '1a', '1b': '1b', '1c': '2a', '1d': '2b', '1e': '2c', '1f': '2d', '1g': '2e', '1h': '2f', '2': '3', '3a': '4a', '3b': '4b', '3c': '4c', '4': '5', '5a': '6a', '5b': '6b', '5c': '6c', '5d': '6d', '6': '7', '7': '8' };
+  function upgrade(s) { if (s && s.checks && s.codes !== 2) { var c = {}; Object.keys(s.checks).forEach(function (k) { c[OLD_CODES[k] || k] = s.checks[k]; }); s.checks = c; } if (s) s.codes = 2; return s; }
+  function loadSaved() { try { return upgrade(JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) { return {}; } }
   function store(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* storage blocked: settings just won't persist */ } }
   var saved = loadSaved();
 
   var CHECKS = [
-    ['1a', 'Same UID on more than one record in a month'], ['1b', 'Overlapping stays for the same UID'], ['1c', 'Same UID with a different name or DOB'],
-    ['1d', 'Same name and DOB with different UIDs'], ['1e', 'Similar names with different or missing UIDs'],
-    ['1f', 'Reference file has the person under a different UID', 'B'], ['1g', 'Name differs from the reference file for the UID', 'B'], ['1h', 'DOB differs from the reference file for the UID', 'B'],
-    ['2', 'Household size does not fit the UID'], ['3a', 'UID only in the reference file', 'B'], ['3b', 'UID only in the records file', 'B'], ['3c', 'No UID - look it up in the reference file', 'B'],
-    ['4', 'Name mismatch - possible misspelling'], ['5a', 'Same name, different DOB'], ['5b', 'Same name, different gender'], ['5c', 'Same name, different veteran status'], ['5d', 'Same name, different disability status'],
-    ['6', 'UID could not be filled in (more than one match)'], ['7', 'UID filled in from another row']
+    ['2a', 'Same UID with a different name or DOB'],
+    ['2b', 'Same name and DOB with different UIDs'], ['2c', 'Similar names with different or missing UIDs'],
+    ['2d', 'Reference file has the person under a different UID', 'B'], ['2e', 'Name differs from the reference file for the UID', 'B'], ['2f', 'DOB differs from the reference file for the UID', 'B'],
+    ['1a', 'Same UID on more than one record in a month'], ['1b', 'Overlapping stays for the same UID'],
+    ['3', 'Household size does not fit the UID'], ['4a', 'UID only in the reference file', 'B'], ['4b', 'UID only in the records file', 'B'], ['4c', 'No UID - look it up in the reference file', 'B'],
+    ['5', 'Name mismatch - possible misspelling'], ['6a', 'Same name, different DOB'], ['6b', 'Same name, different gender'], ['6c', 'Same name, different veteran status'], ['6d', 'Same name, different disability status'],
+    ['7', 'UID could not be filled in (more than one match)'], ['8', 'UID filled in from another row']
   ];
 
   var S = { files: { A: null, B: null }, maps: { A: {}, B: {} }, result: null, view: { tab: 'issues', group: null } };
@@ -991,7 +996,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     var checks = {}; $$('[data-code]').forEach(function (cb) { if (!cb.checked) checks[cb.getAttribute('data-code')] = false; });
     var mc = parseInt($('#minConf').value, 10), my = parseInt($('#maxDobYears').value, 10);
     return { labelA: $('#labelA').value.trim() || 'Records', labelB: $('#labelB').value.trim() || 'Reference', dayFirst: $('#dayFirst').value === '1',
-      minConf: isFinite(mc) ? Math.min(100, Math.max(0, mc)) : 80, maxDobYears: isFinite(my) ? Math.min(150, Math.max(0, my)) : 10, onlyWindow: $('#onlyWindow').checked, checks: checks, mapA: named('A'), mapB: named('B') };
+      minConf: isFinite(mc) ? Math.min(100, Math.max(0, mc)) : 80, maxDobYears: isFinite(my) ? Math.min(150, Math.max(0, my)) : 10, onlyWindow: $('#onlyWindow').checked, checks: checks, codes: 2, mapA: named('A'), mapB: named('B') };
   }
   function persist() { saved = settingsNow(); store(saved); }
   $('#saveSettings').addEventListener('click', function () {
@@ -1041,7 +1046,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   function renderResults() {
     var R = S.result, o = R.options;
     $('#runSummary').textContent = 'Checked ' + fmtNum(R.A.length) + ' ' + o.labelA + ' rows' + (R.B ? ' against ' + fmtNum(R.B.length) + ' ' + o.labelB + ' rows' : '') + ' in ' + R.seconds.toFixed(1) + ' s. ' + fmtNum(R.issues.length) + ' issues found.' + (Object.keys(o.checks).length ? ' Turned off: ' + Object.keys(o.checks).sort().join(', ') + '.' : '');
-    var cards = clear($('#cards')), counts = [0, 0, 0, 0, 0, 0, 0];
+    var cards = clear($('#cards')), counts = [0, 0, 0, 0, 0, 0, 0, 0];
     R.issues.forEach(function (i) { counts[i.priority - 1]++; });
     R.groups.forEach(function (g, k) {
       var on = S.view.group === k + 1;
@@ -1127,14 +1132,14 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         ['Veteran', r.veteran == null ? (S.maps.A.veteran == null ? null : 'blank') : r.veteran], ['Disability', r.disability == null ? (S.maps.A.disability == null ? null : 'blank') : r.disability]].filter(function (x) { return x[1] != null; });
     };
     var bFields = function (b) { return [['Row', b.row], ['Name', b.client], ['Date of birth', d(b.dob)], ['UID used', b.uid || 'blank'], ['Start', d(b.start)], ['End', d(b.end)]]; };
-    var left = i.src ? aFields(i.src) : null, isB = ['1f', '1g', '1h', '3a', '3c'].indexOf(i.code) >= 0;
+    var left = i.src ? aFields(i.src) : null, isB = ['2d', '2e', '2f', '4a', '4c'].indexOf(i.code) >= 0;
     var right = i.tgt ? (isB ? bFields(i.tgt) : aFields(i.tgt)) : null;
-    if (i.code === '2') right = null;
+    if (i.code === '3') right = null;
     var cmpKey = function (k, val) { return k === 'Name' ? String(val).toUpperCase().replace(/[^A-Z0-9]/g, '') : String(val).toLowerCase(); };
     var other = function (list, k) { if (!list) return undefined; for (var x = 0; x < list.length; x++) if (list[x][0] === k) return list[x][1]; return undefined; };
     var compareKeys = ['Name', 'Date of birth', 'UID used', 'Gender', 'Veteran', 'Disability', 'Household'];
     var card = function (title, list, otherList, rawRow, headers) {
-      if (!list) return h('div', { class: 'rec' }, [h('h4', { text: title }), h('div', { class: 'none', text: i.code === '3b' ? 'Not in ' + o.labelB + '.' : i.code === '2' ? 'The household rule looks at this row only.' : 'No matching row.' })]);
+      if (!list) return h('div', { class: 'rec' }, [h('h4', { text: title }), h('div', { class: 'none', text: i.code === '4b' ? 'Not in ' + o.labelB + '.' : i.code === '3' ? 'The household rule looks at this row only.' : 'No matching row.' })]);
       var dl = h('dl');
       list.forEach(function (f) {
         var ov = other(otherList, f[0]), diff = ov !== undefined && compareKeys.indexOf(f[0]) >= 0 && cmpKey(f[0], ov) !== cmpKey(f[0], f[1]);
@@ -1149,7 +1154,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     var A = S.files.A.table.headers, Bh = S.files.B ? S.files.B.table.headers : [];
     return h('div', { class: 'compare' }, [h('div', { class: 'grid2' }, [
       card(i.src ? o.labelA + ' row ' + i.src.row : o.labelA, left, right, i.src ? i.src.raw : [], A),
-      card(i.tgt && i.code !== '2' ? (isB ? o.labelB : o.labelA) + ' row ' + i.tgt.row : (isB ? o.labelB : o.labelA), right, left, i.tgt ? i.tgt.raw : [], isB ? Bh : A)])]);
+      card(i.tgt && i.code !== '3' ? (isB ? o.labelB : o.labelA) + ' row ' + i.tgt.row : (isB ? o.labelB : o.labelA), right, left, i.tgt ? i.tgt.raw : [], isB ? Bh : A)])]);
   }
 
   function tabPairs(body) {

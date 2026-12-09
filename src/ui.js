@@ -24,17 +24,21 @@
 
   // ---------------------------------------------------------------- saved settings (never data)
   var KEY = 'recordcheck.settings.v1';
-  function loadSaved() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
+  // Check codes were renumbered in 1.1 (stays became priority 1, identity 2). Settings saved before that are converted.
+  var OLD_CODES = { '1a': '1a', '1b': '1b', '1c': '2a', '1d': '2b', '1e': '2c', '1f': '2d', '1g': '2e', '1h': '2f', '2': '3', '3a': '4a', '3b': '4b', '3c': '4c', '4': '5', '5a': '6a', '5b': '6b', '5c': '6c', '5d': '6d', '6': '7', '7': '8' };
+  function upgrade(s) { if (s && s.checks && s.codes !== 2) { var c = {}; Object.keys(s.checks).forEach(function (k) { c[OLD_CODES[k] || k] = s.checks[k]; }); s.checks = c; } if (s) s.codes = 2; return s; }
+  function loadSaved() { try { return upgrade(JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) { return {}; } }
   function store(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* storage blocked: settings just won't persist */ } }
   var saved = loadSaved();
 
   var CHECKS = [
-    ['1a', 'Same UID on more than one record in a month'], ['1b', 'Overlapping stays for the same UID'], ['1c', 'Same UID with a different name or DOB'],
-    ['1d', 'Same name and DOB with different UIDs'], ['1e', 'Similar names with different or missing UIDs'],
-    ['1f', 'Reference file has the person under a different UID', 'B'], ['1g', 'Name differs from the reference file for the UID', 'B'], ['1h', 'DOB differs from the reference file for the UID', 'B'],
-    ['2', 'Household size does not fit the UID'], ['3a', 'UID only in the reference file', 'B'], ['3b', 'UID only in the records file', 'B'], ['3c', 'No UID - look it up in the reference file', 'B'],
-    ['4', 'Name mismatch - possible misspelling'], ['5a', 'Same name, different DOB'], ['5b', 'Same name, different gender'], ['5c', 'Same name, different veteran status'], ['5d', 'Same name, different disability status'],
-    ['6', 'UID could not be filled in (more than one match)'], ['7', 'UID filled in from another row']
+    ['2a', 'Same UID with a different name or DOB'],
+    ['2b', 'Same name and DOB with different UIDs'], ['2c', 'Similar names with different or missing UIDs'],
+    ['2d', 'Reference file has the person under a different UID', 'B'], ['2e', 'Name differs from the reference file for the UID', 'B'], ['2f', 'DOB differs from the reference file for the UID', 'B'],
+    ['1a', 'Same UID on more than one record in a month'], ['1b', 'Overlapping stays for the same UID'],
+    ['3', 'Household size does not fit the UID'], ['4a', 'UID only in the reference file', 'B'], ['4b', 'UID only in the records file', 'B'], ['4c', 'No UID - look it up in the reference file', 'B'],
+    ['5', 'Name mismatch - possible misspelling'], ['6a', 'Same name, different DOB'], ['6b', 'Same name, different gender'], ['6c', 'Same name, different veteran status'], ['6d', 'Same name, different disability status'],
+    ['7', 'UID could not be filled in (more than one match)'], ['8', 'UID filled in from another row']
   ];
 
   var S = { files: { A: null, B: null }, maps: { A: {}, B: {} }, result: null, view: { tab: 'issues', group: null } };
@@ -220,7 +224,7 @@
     var checks = {}; $$('[data-code]').forEach(function (cb) { if (!cb.checked) checks[cb.getAttribute('data-code')] = false; });
     var mc = parseInt($('#minConf').value, 10), my = parseInt($('#maxDobYears').value, 10);
     return { labelA: $('#labelA').value.trim() || 'Records', labelB: $('#labelB').value.trim() || 'Reference', dayFirst: $('#dayFirst').value === '1',
-      minConf: isFinite(mc) ? Math.min(100, Math.max(0, mc)) : 80, maxDobYears: isFinite(my) ? Math.min(150, Math.max(0, my)) : 10, onlyWindow: $('#onlyWindow').checked, checks: checks, mapA: named('A'), mapB: named('B') };
+      minConf: isFinite(mc) ? Math.min(100, Math.max(0, mc)) : 80, maxDobYears: isFinite(my) ? Math.min(150, Math.max(0, my)) : 10, onlyWindow: $('#onlyWindow').checked, checks: checks, codes: 2, mapA: named('A'), mapB: named('B') };
   }
   function persist() { saved = settingsNow(); store(saved); }
   $('#saveSettings').addEventListener('click', function () {
@@ -270,7 +274,7 @@
   function renderResults() {
     var R = S.result, o = R.options;
     $('#runSummary').textContent = 'Checked ' + fmtNum(R.A.length) + ' ' + o.labelA + ' rows' + (R.B ? ' against ' + fmtNum(R.B.length) + ' ' + o.labelB + ' rows' : '') + ' in ' + R.seconds.toFixed(1) + ' s. ' + fmtNum(R.issues.length) + ' issues found.' + (Object.keys(o.checks).length ? ' Turned off: ' + Object.keys(o.checks).sort().join(', ') + '.' : '');
-    var cards = clear($('#cards')), counts = [0, 0, 0, 0, 0, 0, 0];
+    var cards = clear($('#cards')), counts = [0, 0, 0, 0, 0, 0, 0, 0];
     R.issues.forEach(function (i) { counts[i.priority - 1]++; });
     R.groups.forEach(function (g, k) {
       var on = S.view.group === k + 1;
@@ -356,14 +360,14 @@
         ['Veteran', r.veteran == null ? (S.maps.A.veteran == null ? null : 'blank') : r.veteran], ['Disability', r.disability == null ? (S.maps.A.disability == null ? null : 'blank') : r.disability]].filter(function (x) { return x[1] != null; });
     };
     var bFields = function (b) { return [['Row', b.row], ['Name', b.client], ['Date of birth', d(b.dob)], ['UID used', b.uid || 'blank'], ['Start', d(b.start)], ['End', d(b.end)]]; };
-    var left = i.src ? aFields(i.src) : null, isB = ['1f', '1g', '1h', '3a', '3c'].indexOf(i.code) >= 0;
+    var left = i.src ? aFields(i.src) : null, isB = ['2d', '2e', '2f', '4a', '4c'].indexOf(i.code) >= 0;
     var right = i.tgt ? (isB ? bFields(i.tgt) : aFields(i.tgt)) : null;
-    if (i.code === '2') right = null;
+    if (i.code === '3') right = null;
     var cmpKey = function (k, val) { return k === 'Name' ? String(val).toUpperCase().replace(/[^A-Z0-9]/g, '') : String(val).toLowerCase(); };
     var other = function (list, k) { if (!list) return undefined; for (var x = 0; x < list.length; x++) if (list[x][0] === k) return list[x][1]; return undefined; };
     var compareKeys = ['Name', 'Date of birth', 'UID used', 'Gender', 'Veteran', 'Disability', 'Household'];
     var card = function (title, list, otherList, rawRow, headers) {
-      if (!list) return h('div', { class: 'rec' }, [h('h4', { text: title }), h('div', { class: 'none', text: i.code === '3b' ? 'Not in ' + o.labelB + '.' : i.code === '2' ? 'The household rule looks at this row only.' : 'No matching row.' })]);
+      if (!list) return h('div', { class: 'rec' }, [h('h4', { text: title }), h('div', { class: 'none', text: i.code === '4b' ? 'Not in ' + o.labelB + '.' : i.code === '3' ? 'The household rule looks at this row only.' : 'No matching row.' })]);
       var dl = h('dl');
       list.forEach(function (f) {
         var ov = other(otherList, f[0]), diff = ov !== undefined && compareKeys.indexOf(f[0]) >= 0 && cmpKey(f[0], ov) !== cmpKey(f[0], f[1]);
@@ -378,7 +382,7 @@
     var A = S.files.A.table.headers, Bh = S.files.B ? S.files.B.table.headers : [];
     return h('div', { class: 'compare' }, [h('div', { class: 'grid2' }, [
       card(i.src ? o.labelA + ' row ' + i.src.row : o.labelA, left, right, i.src ? i.src.raw : [], A),
-      card(i.tgt && i.code !== '2' ? (isB ? o.labelB : o.labelA) + ' row ' + i.tgt.row : (isB ? o.labelB : o.labelA), right, left, i.tgt ? i.tgt.raw : [], isB ? Bh : A)])]);
+      card(i.tgt && i.code !== '3' ? (isB ? o.labelB : o.labelA) + ' row ' + i.tgt.row : (isB ? o.labelB : o.labelA), right, left, i.tgt ? i.tgt.raw : [], isB ? Bh : A)])]);
   }
 
   function tabPairs(body) {
